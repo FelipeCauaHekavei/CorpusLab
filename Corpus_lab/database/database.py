@@ -34,3 +34,43 @@ def init_db(app=None):
     )
     conn.commit()
     conn.close()
+
+
+# Funções utilitárias para manipular usuários no banco.
+def listar_usuarios():
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, nome, email FROM usuarios ORDER BY id")
+    usuarios = cursor.fetchall()
+    conn.close()
+    return usuarios
+
+
+def adicionar_usuario(nome, email, senha_hash):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO usuarios (nome, email, senha) VALUES (?, ?, ?)",
+        (nome, email, senha_hash),
+    )
+    conn.commit()
+    conn.close()
+
+
+def atualizar_usuario(usuario_id, nome, email):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE usuarios SET nome = ?, email = ? WHERE id = ?",
+        (nome, email, usuario_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def remover_usuario(usuario_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM usuarios WHERE id = ?", (usuario_id,))
+    conn.commit()
+    conn.close()

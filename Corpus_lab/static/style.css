@@ -47,6 +47,7 @@ h1 {
     display: flex;
     gap: 12px;
     flex-wrap: wrap;
+    margin-top: 16px;
 }
 
 .btn {
@@ -73,7 +74,8 @@ h1 {
     border: 1px solid white;
 }
 
-.info-card {
+.info-card,
+.card {
     margin-top: 24px;
     background: white;
     width: min(100%, 900px);
@@ -82,12 +84,70 @@ h1 {
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
 }
 
-.info-card h2 {
+.info-card h2,
+.card h1 {
     color: #0d4ea3;
     margin-top: 0;
 }
 
-.info-card p {
+.info-card p,
+.card p {
     color: #4b5563;
     margin-bottom: 0;
+}
+
+form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+input {
+    padding: 12px 14px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 1rem;
+}
+
+button {
+    padding: 12px 16px;
+    border: none;
+    border-radius: 10px;
+    background: #0d4ea3;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.card a {
+    color: #0d4ea3;
+    text-decoration: none;
+    font-weight: bold;
+}
+
+.messages {
+    color: #b91c1c;
+    padding-left: 18px;
+}
+
+.table-wrap {
+    overflow-x: auto;
+    margin-top: 16px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th, td {
+    padding: 12px;
+    border-bottom: 1px solid #e5e7eb;
+    text-align: left;
+}
+
+th {
+    background: #f3f8ff;
+    color: #0d4ea3;
 }
