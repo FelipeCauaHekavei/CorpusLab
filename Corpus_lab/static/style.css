@@ -1,10 +1,93 @@
 body {
+    margin: 0;
     font-family: Arial, sans-serif;
-    background: #f5f5f5;
-    text-align: center;
-    margin-top: 60px;
+    background: linear-gradient(135deg, #eaf4ff 0%, #f7fbff 100%);
+    color: #1f2d3d;
+}
+
+.page-shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 32px 20px;
+}
+
+.hero {
+    background: linear-gradient(120deg, #0d4ea3 0%, #1f6fce 100%);
+    color: white;
+    width: min(100%, 900px);
+    border-radius: 24px;
+    padding: 48px;
+    box-shadow: 0 12px 30px rgba(13, 78, 163, 0.2);
+}
+
+.eyebrow {
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    font-size: 0.8rem;
+    color: #cfe3ff;
+    margin-bottom: 8px;
 }
 
 h1 {
-    color: #1e88e5;
+    font-size: 2.4rem;
+    margin: 0 0 12px;
+}
+
+.subtitle {
+    font-size: 1rem;
+    line-height: 1.6;
+    color: #e8f2ff;
+    margin-bottom: 24px;
+}
+
+.actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.btn {
+    display: inline-block;
+    padding: 12px 20px;
+    border-radius: 999px;
+    text-decoration: none;
+    font-weight: bold;
+    transition: transform 0.2s ease;
+}
+
+.btn:hover {
+    transform: translateY(-2px);
+}
+
+.btn-primary {
+    background: white;
+    color: #0d4ea3;
+}
+
+.btn-secondary {
+    background: transparent;
+    color: white;
+    border: 1px solid white;
+}
+
+.info-card {
+    margin-top: 24px;
+    background: white;
+    width: min(100%, 900px);
+    border-radius: 18px;
+    padding: 24px 28px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
+}
+
+.info-card h2 {
+    color: #0d4ea3;
+    margin-top: 0;
+}
+
+.info-card p {
+    color: #4b5563;
+    margin-bottom: 0;
 }

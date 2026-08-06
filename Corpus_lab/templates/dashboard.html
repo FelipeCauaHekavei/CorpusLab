@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Painel - CorpusLab</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="card">
+        <h1>Olá, {{ nome }}!</h1>
+        <p>Login realizado com sucesso.</p>
+        <div class="actions">
+            <a href="{{ url_for('logout') }}">Sair</a>
+        </div>
+    </div>
+</body>
+</html>

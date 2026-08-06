@@ -2,15 +2,27 @@
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
-    <title>Meu Site</title>
+    <title>CorpusLab</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+    <div class="page-shell">
+        <header class="hero">
+            <div>
+                <p class="eyebrow">Atendimento humano e seguro</p>
+                <h1>Seu cuidado começa aqui</h1>
+                <p class="subtitle">Acesse sua conta ou crie um cadastro para entrar em contato com nossa equipe.</p>
+                <div class="actions">
+                    <a class="btn btn-primary" href="{{ url_for('login') }}">Entrar</a>
+                    <a class="btn btn-secondary" href="{{ url_for('cadastro') }}">Cadastrar</a>
+                </div>
+            </div>
+        </header>
 
-<h1>Meu primeiro site em Python!</h1>
-
-<p>Rodando com Flask no GitHub Codespaces.</p>
-
+        <section class="info-card">
+            <h2>Por que escolher o CorpusLab?</h2>
+            <p>Plataforma simples, acolhedora e organizada para facilitar o acesso aos serviços.</p>
+        </section>
+    </div>
 </body>
-
 </html>
