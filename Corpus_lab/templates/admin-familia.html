@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — Gerar cadastro para família
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <div class="app">
+
+
+        <!-- MENU LATERAL -->
+
+        <aside class="sidebar">
+
+
+            <!-- LOGO -->
+
+            <div class="brand">
+
+
+                <div class="brand-mark">
+
+                    <img
+                        src="logo.png"
+                        alt="Corpus Lab"
+                    >
+
+                </div>
+
+
+                <strong>
+
+                    Corpus
+
+                    <span>
+
+                        Lab
+
+                    </span>
+
+                </strong>
+
+
+            </div>
+
+
+            <!-- IDENTIFICAÇÃO -->
+
+            <div class="role">
+
+                Administração • ÁREA SEGURA
+
+            </div>
+
+
+            <!-- MENU -->
+
+            <nav class="nav">
+
+
+                <!-- DASHBOARD -->
+
+                <a
+                    href="admin-dashboard.html"
+                >
+
+                    <b>
+
+                        ⌂
+
+                    </b>
+
+                    <span>
+
+                        Dashboard
+
+                    </span>
+
+                </a>
+
+
+                <!-- CADASTRAR USUÁRIOS -->
+
+                <a
+                    href="admin-cadastro.html"
+                >
+
+                    <b>
+
+                        ＋
+
+                    </b>
+
+                    <span>
+
+                        Cadastrar usuários
+
+                    </span>
+
+                </a>
+
+
+                <!-- GERENCIAR USUÁRIOS -->
+
+                <a
+                    href="admin-usuarios.html"
+                >
+
+                    <b>
+
+                        ◷
+
+                    </b>
+
+                    <span>
+
+                        Gerenciar usuários
+
+                    </span>
+
+                </a>
+
+
+                <!-- CÓDIGO PARA FAMÍLIA -->
+
+                <a
+                    class="active"
+                    href="admin-familia.html"
+                >
+
+                    <b>
+
+                        ♧
+
+                    </b>
+
+                    <span>
+
+                        Código para família
+
+                    </span>
+
+                </a>
+
+
+            </nav>
+
+
+            <!-- PARTE INFERIOR -->
+
+            <div class="sidebar-bottom">
+
+
+                <div class="security">
+
+                    🔒 Dados protegidos e acessos registrados.
+
+                </div>
+
+
+                <a
+                    class="nav logout"
+                    href="login.html"
+                >
+
+                    ↪
+
+                    <span>
+
+                        Sair
+
+                    </span>
+
+                </a>
+
+
+            </div>
+
+
+        </aside>
+
+
+        <!-- CONTEÚDO PRINCIPAL -->
+
+        <main class="main">
+
+
+            <!-- TOPO -->
+
+            <header class="topbar">
+
+
+                <span class="context">
+
+                    Gerar cadastro para família
+
+                </span>
+
+
+                <div class="user">
+
+
+                    <div class="avatar">
+
+                        CL
+
+                    </div>
+
+
+                    <div>
+
+
+                        <strong>
+
+                            Administração
+
+                        </strong>
+
+
+                        <small>
+
+                            Corpus Lab
+
+                        </small>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </header>
+
+
+            <!-- CONTEÚDO -->
+
+            <div class="content">
+
+
+                <!-- TÍTULO -->
+
+                <div class="heading">
+
+
+                    <div>
+
+
+                        <div class="eyebrow">
+
+                            FAMÍLIA
+
+                        </div>
+
+
+                        <h1>
+
+                            Gerar código de acesso
+
+                        </h1>
+
+
+                        <p>
+
+                            Selecione o paciente e gere o código.
+
+                        </p>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- CARD -->
+
+                <div class="card narrow">
+
+
+                    <!-- PACIENTE -->
+
+                    <label>
+
+                        Paciente
+
+                    </label>
+
+
+                    <select
+                        id="paciente"
+                    >
+
+
+                        <option>
+
+                            João Silva
+
+                        </option>
+
+
+                        <option>
+
+                            Maria Souza
+
+                        </option>
+
+
+                    </select>
+
+
+                    <!-- BOTÃO -->
+
+                    <button
+                        class="btn primary full"
+                        style="margin-top: 18px;"
+                        onclick="gerarCodigo()"
+                    >
+
+                        Gerar código
+
+                    </button>
+
+
+                    <!-- RESULTADO -->
+
+                    <div
+                        id="codigo-gerado"
+                        class="empty"
+                        style="margin-top: 18px;"
+                    >
+
+                        O código será exibido aqui.
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+        </main>
+
+
+    </div>
+
+
+    <!-- MENSAGEM FLUTUANTE -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+    </div>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>

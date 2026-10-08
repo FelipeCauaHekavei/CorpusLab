@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — Compartilhamentos
+    </title>
+
+
+    <!-- FONTE -->
+
+    <link
+        rel="preconnect"
+        href="https://fonts.googleapis.com"
+    >
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+
+    <!-- CSS -->
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <div class="app">
+
+
+        <!-- MENU LATERAL -->
+
+        <aside class="sidebar">
+
+
+            <!-- LOGO -->
+
+            <div class="brand">
+
+
+                <div class="brand-mark">
+
+                    <img
+                        src="logo.png"
+                        alt="Corpus Lab"
+                    >
+
+                </div>
+
+
+                <strong>
+
+                    Corpus
+
+                    <span>
+
+                        Lab
+
+                    </span>
+
+                </strong>
+
+
+            </div>
+
+
+            <!-- TIPO DE USUÁRIO -->
+
+            <div class="role">
+
+                PACIENTE • ÁREA SEGURA
+
+            </div>
+
+
+            <!-- MENU -->
+
+            <nav class="nav">
+
+
+                <a
+                    href="dashboard.html"
+                >
+
+                    <b>⌂</b>
+
+                    <span>
+                        Dashboard
+                    </span>
+
+                </a>
+
+
+                <a
+                    href="exames.html"
+                >
+
+                    <b>▣</b>
+
+                    <span>
+                        Exames
+                    </span>
+
+                </a>
+
+
+                <a
+                    href="historico.html"
+                >
+
+                    <b>◷</b>
+
+                    <span>
+                        Histórico
+                    </span>
+
+                </a>
+
+
+                <a
+                    class="active"
+                    href="compartilhamentos.html"
+                >
+
+                    <b>♧</b>
+
+                    <span>
+                        Compartilhamentos
+                    </span>
+
+                </a>
+
+
+                <a
+                    href="perfil.html"
+                >
+
+                    <b>◯</b>
+
+                    <span>
+                        Meu perfil
+                    </span>
+
+                </a>
+
+
+            </nav>
+
+
+            <!-- PARTE INFERIOR -->
+
+            <div class="sidebar-bottom">
+
+
+                <div class="security">
+
+                    🔒 Dados protegidos e acessos registrados.
+
+                </div>
+
+
+                <a
+                    class="nav logout"
+                    href="login.html"
+                >
+
+                    ↪
+
+                    <span>
+                        Sair
+                    </span>
+
+                </a>
+
+
+            </div>
+
+
+        </aside>
+
+
+        <!-- ÁREA PRINCIPAL -->
+
+        <main class="main">
+
+
+            <!-- TOPO -->
+
+            <header class="topbar">
+
+
+                <span class="context">
+
+                    Controle dos seus acessos
+
+                </span>
+
+
+                <div class="user">
+
+
+                    <div class="avatar">
+
+                        JS
+
+                    </div>
+
+
+                    <div>
+
+
+                        <strong>
+
+                            João Silva
+
+                        </strong>
+
+
+                        <small>
+
+                            Paciente
+
+                        </small>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </header>
+
+
+            <!-- CONTEÚDO -->
+
+            <div class="content">
+
+
+                <!-- TÍTULO -->
+
+                <div class="heading">
+
+
+                    <div>
+
+
+                        <div class="eyebrow">
+
+                            ACESSOS
+
+                        </div>
+
+
+                        <h1>
+
+                            Compartilhamentos
+
+                        </h1>
+
+
+                        <p>
+
+                            Visualize os familiares vinculados ao seu cadastro.
+
+                        </p>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- FAMILIAR VINCULADO -->
+
+                <div class="card">
+
+
+                    <div class="person">
+
+
+                        <!-- AVATAR -->
+
+                        <div
+                            class="avatar"
+                            style="background: #FFE3E7; color: #A73B51;"
+                        >
+
+                            MS
+
+                        </div>
+
+
+                        <!-- INFORMAÇÕES -->
+
+                        <div>
+
+
+                            <strong>
+
+                                Maria Silva
+
+                            </strong>
+
+
+                            <small>
+
+                                Familiar • 1 exame compartilhado
+
+                            </small>
+
+
+                        </div>
+
+
+                        <!-- STATUS -->
+
+                        <span
+                            class="badge success"
+                        >
+
+                            Ativo
+
+                        </span>
+
+
+                        <!-- BOTÃO -->
+
+                        <button
+                            class="btn outline small"
+                            onclick="toast('Configurações de acesso simuladas.')"
+                        >
+
+                            Visualizar
+
+                        </button>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- SEGURANÇA -->
+
+                <div class="card privacy">
+
+
+                    <div
+                        style="font-size: 25px;"
+                    >
+
+                        🔒
+
+                    </div>
+
+
+                    <div>
+
+
+                        <h3>
+
+                            Seus dados estão protegidos
+
+                        </h3>
+
+
+                        <p>
+
+                            O Corpus Lab registra compartilhamentos e acessos
+                            para aumentar a segurança e dar transparência ao
+                            uso das informações.
+
+                        </p>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+        </main>
+
+
+    </div>
+
+
+    <!-- MENSAGEM FLUTUANTE -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+    </div>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>

@@ -1,0 +1,411 @@
+<!doctype html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="utf-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
+
+    <title>
+        Corpus Lab — Adicionar exame
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <div class="app">
+
+
+        <!-- MENU LATERAL -->
+
+        <aside class="sidebar">
+
+
+            <!-- LOGO -->
+
+            <div class="brand">
+
+
+                <div class="brand-mark">
+
+
+                    <img
+                        src="logo.png"
+                        alt="Logo Corpus Lab"
+                    >
+
+
+                </div>
+
+
+                <strong>
+
+                    Corpus
+
+                    <span>
+
+                        Lab
+
+                    </span>
+
+                </strong>
+
+
+            </div>
+
+
+            <!-- TIPO DE USUÁRIO -->
+
+            <div class="role">
+
+                Profissional de Saúde • ÁREA SEGURA
+
+            </div>
+
+
+            <!-- MENU -->
+
+            <nav class="nav">
+
+
+                <a
+                    href="profissional-dashboard.html"
+                >
+
+
+                    <b>
+
+                        ⌂
+
+                    </b>
+
+
+                    <span>
+
+                        Dashboard
+
+                    </span>
+
+
+                </a>
+
+
+                <a
+                    href="profissional-pacientes.html"
+                >
+
+
+                    <b>
+
+                        ◉
+
+                    </b>
+
+
+                    <span>
+
+                        Pacientes
+
+                    </span>
+
+
+                </a>
+
+
+            </nav>
+
+
+            <!-- PARTE INFERIOR DO MENU -->
+
+            <div class="sidebar-bottom">
+
+
+                <div class="security">
+
+                    🔒 Dados protegidos e acessos registrados.
+
+                </div>
+
+
+                <a
+                    class="nav logout"
+                    href="login.html"
+                >
+
+
+                    ↪
+
+
+                    <span>
+
+                        Sair
+
+                    </span>
+
+
+                </a>
+
+
+            </div>
+
+
+        </aside>
+
+
+
+        <!-- CONTEÚDO PRINCIPAL -->
+
+        <main class="main">
+
+
+            <!-- BARRA SUPERIOR -->
+
+            <header class="topbar">
+
+
+                <span class="context">
+
+                    Adicionar exame
+
+                </span>
+
+
+                <div class="user">
+
+
+                    <div class="avatar">
+
+                        CL
+
+                    </div>
+
+
+                    <div>
+
+
+                        <strong>
+
+                            Profissional de Saúde
+
+                        </strong>
+
+
+                        <small>
+
+                            Corpus Lab
+
+                        </small>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </header>
+
+
+
+            <!-- CONTEÚDO -->
+
+            <div class="content">
+
+
+                <!-- BOTÃO VOLTAR -->
+
+                <a
+                    class="link"
+                    href="profissional-pacientes.html"
+                >
+
+                    ← Voltar para pacientes
+
+                </a>
+
+
+
+                <!-- FORMULÁRIO -->
+
+                <div
+                    class="card narrow"
+                    style="margin-top:20px"
+                >
+
+
+                    <div class="eyebrow">
+
+                        NOVO EXAME
+
+                    </div>
+
+
+                    <h1>
+
+                        Registrar exame
+
+                    </h1>
+
+
+                    <p class="sub">
+
+                        Preencha as informações e anexe
+                        o documento do exame.
+
+                    </p>
+
+
+
+                    <form
+                        onsubmit="return registrarExame(event)"
+                    >
+
+
+                        <!-- PACIENTE -->
+
+                        <label>
+
+                            Paciente
+
+                        </label>
+
+
+                        <select required>
+
+
+                            <option value="">
+
+                                Selecione o paciente
+
+                            </option>
+
+
+                            <option>
+
+                                João Silva
+
+                            </option>
+
+
+                            <option>
+
+                                Maria Souza
+
+                            </option>
+
+
+                        </select>
+
+
+
+                        <!-- NOME DO EXAME -->
+
+                        <label>
+
+                            Nome do exame
+
+                        </label>
+
+
+                        <input
+                            type="text"
+                            placeholder="Ex.: Hemograma completo"
+                            required
+                        >
+
+
+
+                        <!-- INFORMAÇÕES -->
+
+                        <label>
+
+                            Informações do exame
+
+                        </label>
+
+
+                        <textarea
+                            placeholder="Descreva as informações do exame..."
+                            required
+                        ></textarea>
+
+
+
+                        <!-- ARQUIVO -->
+
+                        <label>
+
+                            Anexar exame
+
+                        </label>
+
+
+                        <input
+                            type="file"
+                            required
+                        >
+
+
+
+                        <!-- BOTÃO -->
+
+                        <button
+                            class="btn primary full"
+                            type="submit"
+                        >
+
+                            Confirmar envio
+
+                        </button>
+
+
+                    </form>
+
+
+                </div>
+
+
+            </div>
+
+
+        </main>
+
+
+    </div>
+
+
+
+    <!-- MENSAGEM -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+    </div>
+
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    ></script>
+
+
+</body>
+
+</html>

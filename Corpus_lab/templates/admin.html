@@ -10,6 +10,11 @@
         <div class="card">
             <h1>Usuários cadastrados</h1>
             <p>Área administrativa para visualizar os dados do banco.</p>
+            <div class="actions">
+                <a class="btn btn-primary" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários e profissionais</a>
+                <a class="btn btn-primary" href="{{ url_for('clinical.access_report') }}">Auditoria e relatórios</a>
+                <a class="btn btn-primary" href="{{ url_for('clinical.exam_list') }}">Exames</a>
+            </div>
             <div class="table-wrap">
                 <table>
                     <thead>

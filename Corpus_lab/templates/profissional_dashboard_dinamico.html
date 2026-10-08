@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Área profissional</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <div class="heading"><div><div class="eyebrow">PROFISSIONAL · ÁREA SEGURA</div><h1>Olá, {{ identidade.nome }}!</h1><p>Cadastre exames, anexe laudos e consulte o histórico dos pacientes.</p></div></div>
+        <div class="stats">
+            <section class="stat"><div class="stat-icon blue" aria-hidden="true">♙</div><div><span>Pacientes cadastrados</span><strong>{{ pacientes_count }}</strong></div></section>
+            <section class="stat"><div class="stat-icon teal" aria-hidden="true">▣</div><div><span>Exames no sistema</span><strong>{{ exames_count }}</strong></div></section>
+        </div>
+        <section class="card"><h2>Gerenciamento clínico</h2><p><a class="btn primary" href="{{ url_for('clinical.exam_list') }}">Exames e laudos</a> <a class="btn outline" href="{{ url_for('clinical.notifications') }}">Notificações</a></p></section>
+        <p><a href="{{ url_for('logout') }}">Sair da conta</a></p>
+    </main>
+</body>
+</html>

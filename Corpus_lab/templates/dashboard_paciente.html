@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Painel do paciente</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-mark">
+                    <img src="{{ url_for('static', filename='logo.png') }}" alt="Corpus Lab">
+                </div>
+                <strong>Corpus <span>Lab</span></strong>
+            </div>
+
+            <div class="role">PACIENTE · ÁREA SEGURA</div>
+            <nav class="nav" aria-label="Navegação do paciente">
+                <a class="active" href="{{ url_for('dashboard') }}">
+                    <b aria-hidden="true">⌂</b><span>Visão geral</span>
+                </a>
+                <a href="{{ url_for('configurar_2fa') }}">
+                    <b aria-hidden="true">◇</b><span>Segurança da conta</span>
+                </a>
+                <a href="{{ url_for('clinical.exam_list') }}">
+                    <b aria-hidden="true">▣</b><span>Exames e laudos</span>
+                </a>
+                <a href="{{ url_for('clinical.notifications') }}">
+                    <b aria-hidden="true">◷</b><span>Notificações</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-bottom">
+                <div class="security">Acesso protegido às informações da sua conta.</div>
+                <a class="nav logout" href="{{ url_for('logout') }}">
+                    <b aria-hidden="true">↪</b><span>Sair</span>
+                </a>
+            </div>
+        </aside>
+
+        <main class="main">
+            <header class="topbar">
+                <span class="context">Visão geral do seu acompanhamento</span>
+                <div class="user">
+                    <div class="avatar">{{ nome[:2]|upper }}</div>
+                    <div><strong>{{ nome }}</strong><small>Paciente</small></div>
+                </div>
+            </header>
+
+            <div class="content">
+                {% with messages = get_flashed_messages() %}
+                    {% if messages %}
+                        <ul class="messages">
+                            {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                {% endwith %}
+
+                <section class="heading">
+                    <div>
+                        <div class="eyebrow">ACOMPANHAMENTO</div>
+                        <h1>Olá, {{ nome }}!</h1>
+                        <p>Login realizado com sucesso.</p>
+                    </div>
+                </section>
+
+                <section class="card" aria-labelledby="acompanhamento-title">
+                    <h2 id="acompanhamento-title">Informações do acompanhamento</h2>
+                    <p class="sub">As atualizações serão exibidas aqui quando disponibilizadas pela equipe responsável.</p>
+                    <div class="empty">Ainda não há atualizações clínicas ou exames disponíveis para esta conta.</div>
+                </section>
+
+                <section class="card privacy" aria-labelledby="seguranca-title">
+                    <div class="stat-icon teal" aria-hidden="true">◇</div>
+                    <div>
+                        <h3 id="seguranca-title">Segurança da conta</h3>
+                        <p>Autenticação em dois fatores: <strong>{{ 'Ativa' if totp_ativo else 'Inativa' }}</strong></p>
+                        <a class="btn primary small" href="{{ url_for('configurar_2fa') }}">
+                            {{ 'Ver configuração' if totp_ativo else 'Configurar 2FA' }}
+                        </a>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

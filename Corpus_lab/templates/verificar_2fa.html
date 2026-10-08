@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Verificação em duas etapas - CorpusLab</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="card">
+        <h1>Verificação em duas etapas</h1>
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>
+            {% endif %}
+        {% endwith %}
+        <p>Digite o código atual do seu aplicativo autenticador.</p>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="codigo">Código de autenticação</label>
+            <input id="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" required>
+            <button type="submit">Verificar</button>
+        </form>
+        <div class="actions"><a href="{{ url_for('login') }}">Voltar ao login</a></div>
+    </div>
+</body>
+</html>

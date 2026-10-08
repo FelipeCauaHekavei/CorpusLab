@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — TCLE da Família
+    </title>
+
+
+    <!-- FONTE -->
+
+    <link
+        rel="preconnect"
+        href="https://fonts.googleapis.com"
+    >
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+
+    <!-- CSS -->
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <!-- ÁREA DO TCLE -->
+
+    <section
+        style="
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 30px;
+        "
+    >
+
+
+        <!-- CARD -->
+
+        <div
+            class="card"
+            style="max-width: 700px;"
+        >
+
+
+            <!-- LOGO -->
+
+            <div class="brand-login">
+
+
+                <img
+                    src="logo.png"
+                    alt="Corpus Lab"
+                >
+
+
+            </div>
+
+
+            <!-- IDENTIFICAÇÃO -->
+
+            <div class="eyebrow">
+
+                CONSENTIMENTO
+
+            </div>
+
+
+            <!-- TÍTULO -->
+
+            <h1>
+
+                Termo de Consentimento
+
+            </h1>
+
+
+            <!-- DOCUMENTO -->
+
+            <div class="document">
+
+    <h3>
+
+        Termo de Consentimento
+
+    </h3>
+
+
+    <p>
+
+        Ao utilizar a plataforma Corpus Lab, declaro que fui
+        informado(a) sobre o acesso às informações clínicas do
+        paciente ao qual fui vinculado(a).
+
+    </p>
+
+
+    <p>
+
+        O acesso às informações disponibilizadas na plataforma é
+        permitido exclusivamente para fins de acompanhamento do
+        paciente e de acordo com as permissões concedidas pelo
+        sistema de saúde responsável.
+
+    </p>
+
+
+    <p>
+
+        Comprometo-me a manter a confidencialidade das informações
+        acessadas, não compartilhando dados clínicos, exames ou
+        documentos com pessoas que não possuam autorização.
+
+    </p>
+
+
+    <p>
+
+        Estou ciente de que o acesso às informações poderá ser
+        registrado pelo sistema para fins de segurança, controle e
+        proteção dos dados pessoais e clínicos.
+
+    </p>
+
+
+    <p>
+
+        Também declaro estar ciente de que os dados disponibilizados
+        devem ser utilizados exclusivamente para o acompanhamento
+        do paciente, respeitando sua privacidade e as normas de
+        proteção de dados aplicáveis.
+
+    </p>
+
+
+    <p>
+
+        Ao marcar a opção abaixo, confirmo que li e compreendi as
+        informações apresentadas neste Termo de Consentimento e
+        concordo com as condições para acesso à plataforma.
+
+    </p>
+    </div>
+
+
+            <!-- OPÇÃO DE ACEITE -->
+
+            <label
+                style="
+                    display: flex;
+                    gap: 8px;
+                    align-items: center;
+                    margin-bottom: 18px;
+                "
+            >
+
+
+                <input
+                    id="familia-tcle"
+                    type="checkbox"
+                    style="
+                        width: auto;
+                        height: auto;
+                    "
+                >
+
+
+                Li e concordo com os termos do TCLE.
+
+
+            </label>
+
+
+            <!-- BOTÃO -->
+
+            <button
+                class="btn primary full"
+                onclick="aceitarTCLEFamilia()"
+            >
+
+                Continuar
+
+            </button>
+
+
+            <!-- MENSAGEM DE ERRO -->
+
+            <p
+                id="erro-familia-tcle"
+                class="sub"
+            >
+
+            </p>
+
+
+        </div>
+
+
+    </section>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>

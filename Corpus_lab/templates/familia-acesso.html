@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — Acesso da Família
+    </title>
+
+
+    <!-- FONTE -->
+
+    <link
+        rel="preconnect"
+        href="https://fonts.googleapis.com"
+    >
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+
+    <!-- CSS -->
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <!-- ÁREA DE ACESSO -->
+
+    <section
+        style="
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 30px;
+        "
+    >
+
+
+        <!-- CARD -->
+
+        <div
+            class="card"
+            style="width: 440px;"
+        >
+
+
+            <!-- LOGO -->
+
+            <div
+                class="brand-login"
+            >
+
+
+                <img
+                    src="logo.png"
+                    alt="Corpus Lab"
+                >
+
+
+            </div>
+
+
+            <!-- IDENTIFICAÇÃO -->
+
+            <div class="eyebrow">
+
+                ACESSO DA FAMÍLIA
+
+            </div>
+
+
+            <!-- TÍTULO -->
+
+            <h1>
+
+                Informe seu código
+
+            </h1>
+
+
+            <!-- DESCRIÇÃO -->
+
+            <p class="sub">
+
+                O código de acesso é gerado pela Administração
+                do hospital.
+
+            </p>
+
+
+            <!-- FORMULÁRIO -->
+
+            <form
+                onsubmit="return validarCodigoFamilia(event)"
+            >
+
+
+                <input
+                    id="codigo-familia"
+                    placeholder="Ex.: CL-2026-AB12"
+                    required
+                >
+
+
+                <!-- MENSAGEM DE ERRO -->
+
+                <p
+                    id="erro-codigo"
+                    class="sub"
+                >
+
+                </p>
+
+
+                <!-- BOTÃO -->
+
+                <button
+                    class="btn primary full"
+                >
+
+                    Continuar
+
+                </button>
+
+
+            </form>
+
+
+        </div>
+
+
+    </section>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>

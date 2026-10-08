@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Redefinir senha</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="register-page">
+    <main class="register-card">
+        <a class="register-brand" href="{{ url_for('home') }}" aria-label="Voltar ao Corpus Lab">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="">
+            <span>Corpus <strong>Lab</strong></span>
+        </a>
+
+        <p class="register-eyebrow">RECUPERAÇÃO SEGURA</p>
+        <h1>Defina uma nova senha</h1>
+        <p class="register-subtitle">Use o mesmo identificador informado ao solicitar o código.</p>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <ul class="messages">
+                    {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        <form class="register-form" method="post" action="{{ url_for('redefinir_senha') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="identificador">Usuário, e-mail ou celular cadastrado</label>
+            <input id="identificador" name="identificador" type="text" autocomplete="username" required>
+
+            <label for="codigo">Código recebido</label>
+            <input id="codigo" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" required>
+
+            <label for="senha">Nova senha</label>
+            <input id="senha" name="senha" type="password" autocomplete="new-password" required>
+
+            <button class="register-submit" type="submit">Salvar nova senha <span aria-hidden="true">→</span></button>
+        </form>
+
+        <p class="register-login"><a href="{{ url_for('recuperar_senha') }}">Solicitar outro código</a></p>
+    </main>
+</body>
+</html>

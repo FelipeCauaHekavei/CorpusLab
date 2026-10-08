@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Usuários</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('admin') }}">Voltar à administração</a> · <a href="{{ url_for('clinical.access_report') }}">Relatórios de acesso</a></p>
+        <div class="heading"><div><div class="eyebrow">ADMINISTRAÇÃO</div><h1>Usuários e profissionais</h1><p>Cadastre profissionais e suspenda ou reative contas.</p></div></div>
+        {% with messages = get_flashed_messages() %}{% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
+        <section class="card"><h2>Cadastrar profissional</h2>
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="nome">Nome</label><input id="nome" name="nome" required>
+                <label for="username">Usuário</label><input id="username" name="username" pattern="[A-Za-z0-9_.-]{3,32}" required>
+                <label for="email">E-mail</label><input id="email" name="email" type="email" required>
+                <label for="senha">Senha inicial</label><input id="senha" name="senha" type="password" autocomplete="new-password" required>
+                <button class="btn primary" type="submit">Criar conta profissional</button>
+            </form>
+        </section>
+        <section class="card"><h2>Contas</h2><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>Usuário</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Pacientes atribuídos</th><th></th></tr></thead><tbody>
+        {% for usuario in usuarios %}<tr><td>{{ usuario.nome }}</td><td>{{ usuario.username }}</td><td>{{ usuario.email }}</td><td>{{ usuario.tipo_conta }}</td><td>{{ 'Ativa' if usuario.ativo else 'Suspensa' }}</td><td>
+            {% if usuario.tipo_conta == 'profissional' %}
+                <form method="post" action="{{ url_for('clinical.assign_patient', user_id=usuario.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="paciente_usuario_id" required><option value="">Atribuir paciente</option>{% for paciente in pacientes %}<option value="{{ paciente.id }}">{{ paciente.nome }}</option>{% endfor %}</select><button class="btn outline small" type="submit">Atribuir</button></form>
+                {% for atribuicao in atribuicoes if atribuicao.profissional_usuario_id == usuario.id %}<small>{{ atribuicao.paciente_nome }}</small><form method="post" action="{{ url_for('clinical.revoke_patient_assignment', user_id=usuario.id, patient_id=atribuicao.paciente_usuario_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link" type="submit">Revogar</button></form>{% endfor %}
+            {% else %}-{% endif %}
+        </td><td>{% if usuario.id != session.get('user_id') %}<form method="post" action="{{ url_for('clinical.change_user_status', user_id=usuario.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn outline small" type="submit">{{ 'Suspender' if usuario.ativo else 'Reativar' }}</button></form>{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div></section>
+    </main>
+</body>
+</html>

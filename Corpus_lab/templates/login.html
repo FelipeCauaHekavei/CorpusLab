@@ -1,31 +1,56 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Login - CorpusLab</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Entrar</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
-    <div class="card">
-        <h1>Entrar</h1>
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul class="messages">
-                    {% for message in messages %}
-                        <li>{{ message }}</li>
-                    {% endfor %}
-                </ul>
-            {% endif %}
-        {% endwith %}
-        <form method="post">
-            <input type="email" name="email" placeholder="E-mail" required>
-            <input type="password" name="senha" placeholder="Senha" required>
-            <button type="submit">Entrar</button>
-        </form>
-        <div class="actions">
-            <a href="{{ url_for('home') }}">Voltar</a>
-            <a href="{{ url_for('cadastro') }}">Criar conta</a>
-        </div>
-    </div>
+<body class="login-page">
+    <main class="login-layout">
+        <section class="login-intro" aria-label="Corpus Lab">
+            <img class="login-logo" src="{{ url_for('static', filename='logo.png') }}" alt="Símbolo Corpus Lab">
+            <h1>Corpus <span>Lab</span></h1>
+            <p>Comunicação em saúde de forma segura, clara e humana.</p>
+            <div class="login-note">
+                <strong>Informação conectada.</strong>
+                <span>Famílias mais próximas do cuidado.</span>
+            </div>
+        </section>
+
+        <section class="login-card" aria-labelledby="login-title">
+            <p class="login-eyebrow">ÁREA SEGURA</p>
+            <h2 id="login-title">Bem-vindo ao Corpus Lab</h2>
+            <p class="login-subtitle">Entre para acessar seu acompanhamento.</p>
+
+            {% with messages = get_flashed_messages() %}
+                {% if messages %}
+                    <ul class="messages">
+                        {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+                    </ul>
+                {% endif %}
+            {% endwith %}
+
+            <form class="login-form" method="post" action="{{ url_for('login') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="username">Usuário ou e-mail</label>
+                <input id="username" type="text" name="username" autocomplete="username" required>
+
+                <label for="senha">Senha</label>
+                <input id="senha" type="password" name="senha" autocomplete="current-password" required>
+
+                <button class="login-submit" type="submit">Entrar <span aria-hidden="true">→</span></button>
+            </form>
+
+            <nav class="login-links" aria-label="Acesso à conta">
+                <a href="{{ url_for('recuperar_senha') }}">Esqueci minha senha</a>
+                <a href="{{ url_for('cadastro') }}">Criar conta</a>
+            </nav>
+            <p class="login-footnote">Acesso protegido às informações de acompanhamento.</p>
+        </section>
+    </main>
 </body>
 </html>

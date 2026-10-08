@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | {{ exame.tipo }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('clinical.exam_list') }}">Voltar aos exames</a></p>
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+        {% endwith %}
+        <section class="card">
+            <div class="eyebrow">EXAME · {{ exame.data_exame }}</div>
+            <h1>{{ exame.tipo }}</h1>
+            <p>{{ exame.descricao or 'Sem descrição adicional.' }}</p>
+            <p><strong>Paciente:</strong> {{ exame.paciente_nome }} · <strong>Profissional:</strong> {{ exame.profissional_nome or 'Não informado' }}</p>
+            {% if exame.nome_arquivo %}
+                {% if exame.mime_type == 'application/pdf' %}
+                    <iframe title="Visualização do exame" src="{{ url_for('clinical.exam_file', exam_id=exame.id) }}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:10px"></iframe>
+                {% elif exame.mime_type in ['image/png', 'image/jpeg'] %}
+                    <img src="{{ url_for('clinical.exam_file', exam_id=exame.id) }}" alt="{{ exame.tipo }}" style="display:block;max-width:100%;max-height:70vh;margin:24px auto;object-fit:contain">
+                {% endif %}
+                {% if pode_baixar %}<a class="btn primary" href="{{ url_for('clinical.exam_download', exam_id=exame.id) }}">Baixar exame autorizado</a>{% endif %}
+            {% else %}<p class="empty">Este registro não possui arquivo anexado.</p>{% endif %}
+
+            {% if exame.laudo %}<h2>Laudo</h2><div class="clinical"><p>{{ exame.laudo }}</p></div>{% endif %}
+            {% if exame.prontuario_url %}<p><a class="btn outline" href="{{ url_for('clinical.open_record', exam_id=exame.id) }}">Consultar prontuário eletrônico</a></p>{% endif %}
+        </section>
+
+        {% if is_owner %}
+            <section class="card">
+                <h2>Compartilhar com familiar/responsável</h2>
+                <p class="sub">O compartilhamento exige seu consentimento. Você pode revogar o acesso a qualquer momento.</p>
+                <form method="post" action="{{ url_for('clinical.share_exam', exam_id=exame.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="responsavel">Usuário ou e-mail do familiar</label><input id="responsavel" name="responsavel" required>
+                    <label><input type="checkbox" name="pode_visualizar" required> Permitir visualização</label>
+                    <label><input type="checkbox" name="pode_baixar"> Permitir download</label>
+                    <button class="btn primary" type="submit">Autorizar compartilhamento</button>
+                </form>
+                {% if compartilhamentos %}<h3>Acessos autorizados</h3>
+                    {% for compartilhamento in compartilhamentos %}
+                        <div class="person"><div><strong>{{ compartilhamento.nome }}</strong><small>{{ compartilhamento.username }} · Visualizar: {{ 'sim' if compartilhamento.pode_visualizar else 'não' }} · Baixar: {{ 'sim' if compartilhamento.pode_baixar else 'não' }}</small></div>
+                            <form method="post" action="{{ url_for('clinical.revoke_share', exam_id=exame.id, share_id=compartilhamento.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn outline small" type="submit">Revogar</button></form>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            </section>
+        {% endif %}
+
+        {% if identidade.role in ['profissional', 'admin'] %}
+            <section class="card">
+                <h2>Anexar ou atualizar laudo</h2>
+                <form method="post" action="{{ url_for('clinical.attach_report', exam_id=exame.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="laudo">Laudo médico</label><textarea id="laudo" name="laudo" maxlength="12000" required>{{ exame.laudo or '' }}</textarea>
+                    <button class="btn primary" type="submit">Salvar laudo</button>
+                </form>
+            </section>
+        {% endif %}
+    </main>
+</body>
+</html>

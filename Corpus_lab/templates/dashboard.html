@@ -9,7 +9,10 @@
     <div class="card">
         <h1>Olá, {{ nome }}!</h1>
         <p>Login realizado com sucesso.</p>
+        <p>Perfil: {{ 'Paciente' if tipo_conta == 'paciente' else 'Familiar ou responsável' }}</p>
+        <p>Autenticação em dois fatores: {{ 'Ativa' if totp_ativo else 'Inativa' }}</p>
         <div class="actions">
+            <a href="{{ url_for('configurar_2fa') }}">Configurar autenticação em dois fatores</a>
             <a href="{{ url_for('logout') }}">Sair</a>
         </div>
     </div>

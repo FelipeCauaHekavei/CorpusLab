@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — Dashboard
+    </title>
+
+
+    <link
+        rel="preconnect"
+        href="https://fonts.googleapis.com"
+    >
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <div class="app">
+
+
+        <!-- MENU LATERAL -->
+
+        <aside class="sidebar">
+
+
+            <!-- LOGO -->
+
+            <div class="brand">
+
+
+                <div class="brand-mark">
+
+                    <img
+                        src="logo.png"
+                        alt="Corpus Lab"
+                    >
+
+                </div>
+
+
+                <strong>
+
+                    Corpus
+
+                    <span>
+
+                        Lab
+
+                    </span>
+
+                </strong>
+
+
+            </div>
+
+
+            <div class="role">
+
+                PACIENTE • ÁREA SEGURA
+
+            </div>
+
+
+            <!-- MENU -->
+
+            <nav class="nav">
+
+
+                <a
+                    class="active"
+                    href="dashboard.html"
+                >
+
+                    <b>⌂</b>
+
+                    <span>
+                        Dashboard
+                    </span>
+
+                </a>
+
+
+                <a
+                    href="exames.html"
+                >
+
+                    <b>▣</b>
+
+                    <span>
+                        Exames
+                    </span>
+
+                </a>
+
+
+                <a
+                    href="historico.html"
+                >
+
+                    <b>◷</b>
+
+                    <span>
+                        Histórico
+                    </span>
+
+                </a>
+
+
+                <a
+                    href="perfil.html"
+                >
+
+                    <b>◯</b>
+
+                    <span>
+                        Meu perfil
+                    </span>
+
+                </a>
+
+
+            </nav>
+
+
+            <!-- PARTE INFERIOR -->
+
+            <div class="sidebar-bottom">
+
+
+                <div class="security">
+
+                    🔒 Dados protegidos e acessos registrados.
+
+                </div>
+
+
+                <a
+                    class="nav logout"
+                    href="login.html"
+                >
+
+                    ↪
+
+                    <span>
+                        Sair
+                    </span>
+
+                </a>
+
+
+            </div>
+
+
+        </aside>
+
+
+        <!-- ÁREA PRINCIPAL -->
+
+        <main class="main">
+
+
+            <!-- TOPO -->
+
+            <header class="topbar">
+
+
+                <span class="context">
+
+                    Visão geral do seu acompanhamento
+
+                </span>
+
+
+                <div class="user">
+
+
+                    <div class="avatar">
+
+                        JS
+
+                    </div>
+
+
+                    <div>
+
+
+                        <strong>
+
+                            João Silva
+
+                        </strong>
+
+
+                        <small>
+
+                            Paciente
+
+                        </small>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </header>
+
+
+            <!-- CONTEÚDO -->
+
+            <div class="content">
+
+
+                <!-- TÍTULO -->
+
+                <div class="heading">
+
+
+                    <div>
+
+
+                        <div class="eyebrow">
+
+                            ACOMPANHAMENTO
+
+                        </div>
+
+
+                        <h1>
+
+                            Olá, João 👋
+
+                        </h1>
+
+
+                        <p>
+
+                            Veja um resumo das informações mais recentes.
+
+                        </p>
+
+
+                    </div>
+
+
+                    <span class="badge info">
+
+                        19 de agosto de 2026
+
+                    </span>
+
+
+                </div>
+
+
+                <!-- ESTATÍSTICAS -->
+
+                <div class="stats">
+
+
+                    <!-- ESTADO CLÍNICO -->
+
+                    <div class="stat">
+
+
+                        <div class="stat-icon teal">
+
+                            ♥
+
+                        </div>
+
+
+                        <div>
+
+
+                            <span>
+
+                                Estado clínico
+
+                            </span>
+
+
+                            <strong>
+
+                                Estável
+
+                            </strong>
+
+
+                            <small>
+
+                                Atualizado hoje às 09:42
+
+                            </small>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- EXAMES -->
+
+                    <div class="stat">
+
+
+                        <div class="stat-icon blue">
+
+                            ▣
+
+                        </div>
+
+
+                        <div>
+
+
+                            <span>
+
+                                Exames disponíveis
+
+                            </span>
+
+
+                            <strong>
+
+                                04
+
+                            </strong>
+
+
+                            <small>
+
+                                1 novo hoje
+
+                            </small>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- INFORMAÇÕES -->
+
+                <div class="grid">
+
+
+                    <!-- ATUALIZAÇÃO CLÍNICA -->
+
+                    <div class="card">
+
+
+                        <div
+                            style="
+                                display: flex;
+                                justify-content: space-between;
+                            "
+                        >
+
+
+                            <div>
+
+
+                                <h2>
+
+                                    Última atualização clínica
+
+                                </h2>
+
+
+                                <p class="sub">
+
+                                    Informação registrada pela equipe de saúde
+
+                                </p>
+
+
+                            </div>
+
+
+                            <span class="badge success">
+
+                                Atualizado
+
+                            </span>
+
+
+                        </div>
+
+
+                        <div
+                            class="clinical"
+                            style="margin-top: 18px;"
+                        >
+
+
+                            <div class="stat-icon teal">
+
+                                ♥
+
+                            </div>
+
+
+                            <div>
+
+
+                                <b
+                                    style="font-size: 12px;"
+                                >
+
+                                    Paciente em acompanhamento
+
+                                </b>
+
+
+                                <p>
+
+                                    Estado clínico estável,
+                                    sem alterações relevantes
+                                    nas últimas 24 horas.
+
+                                </p>
+
+
+                                <small>
+
+                                    Dr. Carlos Mendes •
+                                    Hoje, 09:42
+
+                                </small>
+
+
+                            </div>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- PRÓXIMOS PASSOS -->
+
+                    <div class="card">
+
+
+                        <h2>
+
+                            Próximos passos
+
+                        </h2>
+
+
+                        <p class="sub">
+
+                            Informações importantes
+
+                        </p>
+
+
+                        <div
+                            style="margin-top: 20px;"
+                        >
+
+
+                            <p
+                                style="font-size: 11px;"
+                            >
+
+
+                                <b>
+
+                                    ✓ Hemograma realizado
+
+                                </b>
+
+
+                                <br>
+
+
+                                <span class="sub">
+
+                                    Hoje, 09:15
+
+                                </span>
+
+
+                            </p>
+
+
+                            <p
+                                style="font-size: 11px;"
+                            >
+
+
+                                <b>
+
+                                    2. Aguardando laudo
+
+                                </b>
+
+
+                                <br>
+
+
+                                <span class="sub">
+
+                                    Tomografia • 12/08
+
+                                </span>
+
+
+                            </p>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- EXAMES RECENTES -->
+
+                <div class="card">
+
+
+                    <div
+                        style="
+                            display: flex;
+                            justify-content: space-between;
+                            align-items: center;
+                            margin-bottom: 10px;
+                        "
+                    >
+
+
+                        <div>
+
+
+                            <h2>
+
+                                Exames recentes
+
+                            </h2>
+
+
+                            <p class="sub">
+
+                                Últimos documentos disponibilizados
+
+                            </p>
+
+
+                        </div>
+
+
+                        <a
+                            class="btn outline small"
+                            href="exames.html"
+                        >
+
+                            Ver todos
+
+                        </a>
+
+
+                    </div>
+
+
+                    <!-- TABELA -->
+
+                    <table class="table">
+
+
+                        <tr>
+
+
+                            <th>
+                                Exame
+                            </th>
+
+
+                            <th>
+                                Data
+                            </th>
+
+
+                            <th>
+                                Status
+                            </th>
+
+
+                            <th>
+                            </th>
+
+
+                        </tr>
+
+
+                        <!-- EXAME 1 -->
+
+                        <tr>
+
+
+                            <td class="exam-name">
+
+                                ▣ Hemograma completo
+
+                            </td>
+
+
+                            <td>
+
+                                19/08/2026
+
+                            </td>
+
+
+                            <td>
+
+
+                                <span class="badge success">
+
+                                    Disponível
+
+                                </span>
+
+
+                            </td>
+
+
+                            <td>
+
+
+                                <a
+                                    class="link"
+                                    href="exame.html"
+                                >
+
+                                    Ver exame →
+
+                                </a>
+
+
+                            </td>
+
+
+                        </tr>
+
+
+                        <!-- EXAME 2 -->
+
+                        <tr>
+
+
+                            <td class="exam-name">
+
+                                ◈ Tomografia computadorizada
+
+                            </td>
+
+
+                            <td>
+
+                                12/08/2026
+
+                            </td>
+
+
+                            <td>
+
+
+                                <span class="badge info">
+
+                                    Laudo disponível
+
+                                </span>
+
+
+                            </td>
+
+
+                            <td>
+
+
+                                <a
+                                    class="link"
+                                    href="exame.html"
+                                >
+
+                                    Ver exame →
+
+                                </a>
+
+
+                            </td>
+
+
+                        </tr>
+
+
+                    </table>
+
+
+                </div>
+
+
+            </div>
+
+
+        </main>
+
+
+    </div>
+
+
+    <!-- MENSAGEM -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+    </div>
+
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>

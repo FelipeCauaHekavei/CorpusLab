@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — Gerenciar usuários
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <div class="app">
+
+
+        <!-- MENU LATERAL -->
+
+        <aside class="sidebar">
+
+
+            <!-- LOGO -->
+
+            <div class="brand">
+
+
+                <div class="brand-mark">
+
+                    <img
+                        src="logo.png"
+                        alt="Corpus Lab"
+                    >
+
+                </div>
+
+
+                <strong>
+
+                    Corpus
+
+                    <span>
+
+                        Lab
+
+                    </span>
+
+                </strong>
+
+
+            </div>
+
+
+            <!-- IDENTIFICAÇÃO -->
+
+            <div class="role">
+
+                Administração • ÁREA SEGURA
+
+            </div>
+
+
+            <!-- MENU -->
+
+            <nav class="nav">
+
+
+                <!-- DASHBOARD -->
+
+                <a
+                    href="admin-dashboard.html"
+                >
+
+                    <b>
+
+                        ⌂
+
+                    </b>
+
+                    <span>
+
+                        Dashboard
+
+                    </span>
+
+                </a>
+
+
+                <!-- CADASTRAR USUÁRIOS -->
+
+                <a
+                    href="admin-cadastro.html"
+                >
+
+                    <b>
+
+                        ＋
+
+                    </b>
+
+                    <span>
+
+                        Cadastrar usuários
+
+                    </span>
+
+                </a>
+
+
+                <!-- GERENCIAR USUÁRIOS -->
+
+                <a
+                    class="active"
+                    href="admin-usuarios.html"
+                >
+
+                    <b>
+
+                        ◷
+
+                    </b>
+
+                    <span>
+
+                        Gerenciar usuários
+
+                    </span>
+
+                </a>
+
+
+                <!-- CÓDIGO PARA FAMÍLIA -->
+
+                <a
+                    href="admin-familia.html"
+                >
+
+                    <b>
+
+                        ♧
+
+                    </b>
+
+                    <span>
+
+                        Código para família
+
+                    </span>
+
+                </a>
+
+
+            </nav>
+
+
+            <!-- PARTE INFERIOR -->
+
+            <div class="sidebar-bottom">
+
+
+                <div class="security">
+
+                    🔒 Dados protegidos e acessos registrados.
+
+                </div>
+
+
+                <a
+                    class="nav logout"
+                    href="login.html"
+                >
+
+                    ↪
+
+                    <span>
+
+                        Sair
+
+                    </span>
+
+                </a>
+
+
+            </div>
+
+
+        </aside>
+
+
+        <!-- CONTEÚDO PRINCIPAL -->
+
+        <main class="main">
+
+
+            <!-- TOPO -->
+
+            <header class="topbar">
+
+
+                <span class="context">
+
+                    Gerenciar usuários
+
+                </span>
+
+
+                <div class="user">
+
+
+                    <div class="avatar">
+
+                        CL
+
+                    </div>
+
+
+                    <div>
+
+
+                        <strong>
+
+                            Administração
+
+                        </strong>
+
+
+                        <small>
+
+                            Corpus Lab
+
+                        </small>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </header>
+
+
+            <!-- CONTEÚDO -->
+
+            <div class="content">
+
+
+                <!-- TÍTULO -->
+
+                <div class="heading">
+
+
+                    <div>
+
+
+                        <div class="eyebrow">
+
+                            USUÁRIOS
+
+                        </div>
+
+
+                        <h1>
+
+                            Gerenciar usuários e perfis
+
+                        </h1>
+
+
+                        <p>
+
+                            Selecione um usuário para visualizar ou alterar informações.
+
+                        </p>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- LISTA DE USUÁRIOS -->
+
+                <div class="card">
+
+
+                    <!-- PACIENTE -->
+
+                    <div class="person">
+
+
+                        <div class="avatar">
+
+                            JS
+
+                        </div>
+
+
+                        <div>
+
+
+                            <strong>
+
+                                João Silva
+
+                            </strong>
+
+
+                            <small>
+
+                                Paciente • joao@corpuslab.com
+
+                            </small>
+
+
+                        </div>
+
+
+                        <button
+                            class="btn outline small"
+                            onclick="editarUsuario()"
+                        >
+
+                            Editar informações
+
+                        </button>
+
+
+                    </div>
+
+
+                    <!-- MÉDICO -->
+
+                    <div class="person">
+
+
+                        <div class="avatar">
+
+                            CM
+
+                        </div>
+
+
+                        <div>
+
+
+                            <strong>
+
+                                Dr. Carlos Mendes
+
+                            </strong>
+
+
+                            <small>
+
+                                Médico • carlos@corpuslab.com
+
+                            </small>
+
+
+                        </div>
+
+
+                        <button
+                            class="btn outline small"
+                            onclick="editarUsuario()"
+                        >
+
+                            Editar informações
+
+                        </button>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+        </main>
+
+
+    </div>
+
+
+    <!-- MENSAGEM FLUTUANTE -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+    </div>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>

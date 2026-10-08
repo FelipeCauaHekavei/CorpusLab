@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Exames</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('dashboard') }}">Voltar ao painel</a> · <a href="{{ url_for('clinical.notifications') }}">Notificações</a></p>
+        <div class="heading"><div><div class="eyebrow">ACOMPANHAMENTO</div><h1>Exames e laudos</h1><p>Consulte e filtre os documentos autorizados para sua conta.</p></div></div>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+        {% endwith %}
+
+        <section class="card">
+            <h2>Filtrar exames</h2>
+            <form method="get" action="{{ url_for('clinical.exam_list') }}">
+                {% if identidade.role in ['profissional', 'admin'] %}
+                    <label for="paciente_usuario_id">Paciente</label>
+                    <select id="paciente_usuario_id" name="paciente_usuario_id">
+                        <option value="">Todos os pacientes</option>
+                        {% for paciente in pacientes %}<option value="{{ paciente.id }}">{{ paciente.nome }}</option>{% endfor %}
+                    </select>
+                {% endif %}
+                <label for="tipo">Tipo do exame</label><input id="tipo" name="tipo" value="{{ request.args.get('tipo', '') }}">
+                <label for="data">Data do exame</label><input id="data" name="data" type="date" value="{{ request.args.get('data', '') }}">
+                <label for="profissional">Profissional</label><input id="profissional" name="profissional" value="{{ request.args.get('profissional', '') }}">
+                <button class="btn primary" type="submit">Aplicar filtros</button>
+            </form>
+        </section>
+
+        {% if identidade.role in ['paciente', 'profissional', 'admin'] %}
+            <section class="card">
+                <h2>Adicionar exame</h2>
+                <form method="post" enctype="multipart/form-data" action="{{ url_for('clinical.exam_list') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% if identidade.role in ['profissional', 'admin'] %}
+                        <label for="upload_paciente">Paciente</label>
+                        <select id="upload_paciente" name="paciente_usuario_id" required>
+                            {% for paciente in pacientes %}<option value="{{ paciente.id }}">{{ paciente.nome }}</option>{% endfor %}
+                        </select>
+                    {% endif %}
+                    <label for="upload_tipo">Tipo do exame</label><input id="upload_tipo" name="tipo" maxlength="100" required>
+                    <label for="data_exame">Data do exame</label><input id="data_exame" name="data_exame" type="date" required>
+                    <label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="2000"></textarea>
+                    {% if identidade.role in ['profissional', 'admin'] %}<label for="prontuario_url">Link do prontuário eletrônico (HTTPS)</label><input id="prontuario_url" name="prontuario_url" type="url">{% endif %}
+                    <label for="arquivo">Arquivo PDF ou imagem (máximo 16 MB)</label><input id="arquivo" name="arquivo" type="file" accept="application/pdf,image/png,image/jpeg" required>
+                    <button class="btn primary" type="submit">Enviar exame</button>
+                </form>
+            </section>
+        {% endif %}
+
+        <section class="card">
+            <h2>Histórico</h2>
+            {% if exames %}
+                <div class="table-wrap"><table class="table">
+                    <thead><tr><th>Exame</th><th>Paciente</th><th>Data</th><th>Profissional</th><th>Origem</th><th></th></tr></thead>
+                    <tbody>
+                    {% for exame in exames %}
+                        <tr>
+                            <td><strong>{{ exame.tipo }}</strong><br><small>{{ exame.descricao or exame.nome_arquivo or 'Sem descrição' }}</small></td>
+                            <td>{{ exame.paciente_nome }}</td>
+                            <td>{{ exame.data_exame }}</td>
+                            <td>{{ exame.profissional_nome or 'Não informado' }}</td>
+                            <td>{{ 'Hospital' if exame.origem == 'hospital' else 'Cadastro local' }}</td>
+                            <td><a href="{{ url_for('clinical.exam_detail', exam_id=exame.id) }}">Abrir</a></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table></div>
+            {% else %}<div class="empty">Nenhum exame encontrado para os filtros selecionados.</div>{% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Auditoria</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('admin') }}">Voltar à administração</a> · <a href="{{ url_for('clinical.manage_users') }}">Usuários</a> · <a href="{{ url_for('clinical.access_report', formato='csv') }}">Baixar CSV</a></p>
+        <div class="heading"><div><div class="eyebrow">ADMINISTRAÇÃO</div><h1>Auditoria de acesso e compartilhamentos</h1><p>Registros recentes de acessos e alterações de permissões.</p></div></div>
+        <section class="card"><h2>Eventos de auditoria</h2><div class="table-wrap"><table class="table"><thead><tr><th>Data e hora</th><th>Ação</th><th>Ator</th><th>Paciente</th><th>Exame</th><th>IP</th></tr></thead><tbody>
+        {% for registro in registros %}<tr><td>{{ registro.criado_em }}</td><td>{{ registro.acao }}</td><td>{{ registro.ator_nome or 'Sistema' }}</td><td>{{ registro.paciente_nome or '-' }}</td><td>{{ registro.exame_id or '-' }}</td><td>{{ registro.ip or '-' }}</td></tr>{% endfor %}
+        </tbody></table></div></section>
+        <section class="card"><h2>Compartilhamentos e consentimentos</h2><div class="table-wrap"><table class="table"><thead><tr><th>Consentido em</th><th>Paciente</th><th>Familiar</th><th>Exame</th><th>Visualizar</th><th>Baixar</th><th>Revogado em</th></tr></thead><tbody>
+        {% for compartilhamento in compartilhamentos %}<tr><td>{{ compartilhamento.consentido_em }}</td><td>{{ compartilhamento.paciente_nome }}</td><td>{{ compartilhamento.responsavel_nome }}</td><td>{{ compartilhamento.exame_id }}</td><td>{{ 'Sim' if compartilhamento.pode_visualizar else 'Não' }}</td><td>{{ 'Sim' if compartilhamento.pode_baixar else 'Não' }}</td><td>{{ compartilhamento.revogado_em or 'Ativo' }}</td></tr>{% endfor %}
+        </tbody></table></div></section>
+    </main>
+</body>
+</html>

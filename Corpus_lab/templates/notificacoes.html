@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Notificações</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('dashboard') }}">Voltar ao painel</a> · <a href="{{ url_for('clinical.exam_list') }}">Exames</a></p>
+        <div class="heading"><div><div class="eyebrow">CONTA</div><h1>Notificações</h1><p>Atualizações sobre exames, compartilhamentos e segurança.</p></div></div>
+        {% if notificacoes %}
+            {% for notificacao in notificacoes %}
+                <section class="card notice">
+                    <div><strong>{{ notificacao.tipo|replace('_', ' ')|title }}</strong><p>{{ notificacao.mensagem }}</p><small>{{ notificacao.criada_em }}</small></div>
+                    {% if notificacao.exame_id %}<a href="{{ url_for('clinical.exam_detail', exam_id=notificacao.exame_id) }}">Abrir</a>{% endif %}
+                    {% if not notificacao.lida_em %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="notificacao_id" value="{{ notificacao.id }}"><button class="btn outline small" type="submit">Marcar como lida</button></form>{% else %}<span class="badge success">Lida</span>{% endif %}
+                </section>
+            {% endfor %}
+        {% else %}<div class="empty">Você não possui notificações.</div>{% endif %}
+    </main>
+</body>
+</html>

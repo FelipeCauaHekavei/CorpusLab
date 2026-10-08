@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Corpus Lab — Exames
+    </title>
+
+
+    <!-- FONTE -->
+
+    <link
+        rel="preconnect"
+        href="https://fonts.googleapis.com"
+    >
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+
+    <!-- CSS -->
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <div class="app">
+
+
+        <!-- MENU LATERAL -->
+
+        <aside class="sidebar">
+
+
+            <!-- LOGO -->
+
+            <div class="brand">
+
+
+                <div class="brand-mark">
+
+
+                    <img
+                        src="logo.png"
+                        alt="Corpus Lab"
+                    >
+
+
+                </div>
+
+
+                <strong>
+
+                    Corpus
+
+                    <span>
+
+                        Lab
+
+                    </span>
+
+                </strong>
+
+
+            </div>
+
+
+            <!-- ÁREA DO USUÁRIO -->
+
+            <div class="role">
+
+                PACIENTE • ÁREA SEGURA
+
+            </div>
+
+
+            <!-- MENU -->
+
+            <nav class="nav">
+
+
+                <!-- DASHBOARD -->
+
+                <a
+                    href="dashboard.html"
+                >
+
+                    <b>
+
+                        ⌂
+
+                    </b>
+
+                    <span>
+
+                        Dashboard
+
+                    </span>
+
+                </a>
+
+
+                <!-- EXAMES -->
+
+                <a
+                    class="active"
+                    href="exames.html"
+                >
+
+                    <b>
+
+                        ▣
+
+                    </b>
+
+                    <span>
+
+                        Exames
+
+                    </span>
+
+                </a>
+
+
+                <!-- HISTÓRICO -->
+
+                <a
+                    href="historico.html"
+                >
+
+                    <b>
+
+                        ◷
+
+                    </b>
+
+                    <span>
+
+                        Histórico
+
+                    </span>
+
+                </a>
+
+
+                <!-- PERFIL -->
+
+                <a
+                    href="perfil.html"
+                >
+
+                    <b>
+
+                        ◯
+
+                    </b>
+
+                    <span>
+
+                        Meu perfil
+
+                    </span>
+
+                </a>
+
+
+            </nav>
+
+
+            <!-- PARTE INFERIOR -->
+
+            <div class="sidebar-bottom">
+
+
+                <div class="security">
+
+                    🔒 Dados protegidos e acessos registrados.
+
+                </div>
+
+
+                <a
+                    class="nav logout"
+                    href="login.html"
+                >
+
+                    ↪
+
+                    <span>
+
+                        Sair
+
+                    </span>
+
+                </a>
+
+
+            </div>
+
+
+        </aside>
+
+
+        <!-- CONTEÚDO PRINCIPAL -->
+
+        <main class="main">
+
+
+            <!-- TOPO -->
+
+            <header class="topbar">
+
+
+                <span class="context">
+
+                    Documentos clínicos disponibilizados
+
+                </span>
+
+
+                <div class="user">
+
+
+                    <div class="avatar">
+
+                        JS
+
+                    </div>
+
+
+                    <div>
+
+
+                        <strong>
+
+                            João Silva
+
+                        </strong>
+
+
+                        <small>
+
+                            Paciente
+
+                        </small>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </header>
+
+
+            <!-- CONTEÚDO -->
+
+            <div class="content">
+
+
+                <!-- TÍTULO -->
+
+                <div class="heading">
+
+
+                    <div>
+
+
+                        <div class="eyebrow">
+
+                            DOCUMENTOS CLÍNICOS
+
+                        </div>
+
+
+                        <h1>
+
+                            Meus exames
+
+                        </h1>
+
+
+                        <p>
+
+                            Consulte exames e laudos disponibilizados
+                            pela equipe.
+
+                        </p>
+
+
+                    </div>
+
+
+                </div>
+
+
+                <!-- BUSCA -->
+
+                <div class="searchbar">
+
+
+                    ⌕
+
+
+                    <input
+                        placeholder="Buscar exame..."
+                        oninput="filterCards(this.value)"
+                    >
+
+
+                </div>
+
+
+                <!-- LISTA DE EXAMES -->
+
+                <div class="exam-grid">
+
+
+                    <!-- EXAME 1 -->
+
+                    <div class="exam-card">
+
+
+                        <div class="exam-icon">
+
+                            ▣
+
+                        </div>
+
+
+                        <span
+                            class="badge success"
+                            style="
+                                float: right;
+                                margin-top: -48px;
+                            "
+                        >
+
+                            Disponível
+
+                        </span>
+
+
+                        <h3>
+
+                            Hemograma completo
+
+                        </h3>
+
+
+                        <p>
+
+                            Exame laboratorial • 19/08/2026
+
+                        </p>
+
+
+                        <div class="exam-bottom">
+
+
+                            <span>
+
+                                Laudo disponível
+
+                            </span>
+
+
+                            <a
+                                class="btn outline small"
+                                href="exame.html"
+                            >
+
+                                Detalhes
+
+                            </a>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- EXAME 2 -->
+
+                    <div class="exam-card">
+
+
+                        <div
+                            class="exam-icon"
+                            style="
+                                background: #F0ECFF;
+                                color: #7255B9;
+                            "
+                        >
+
+                            ◈
+
+                        </div>
+
+
+                        <span
+                            class="badge info"
+                            style="
+                                float: right;
+                                margin-top: -48px;
+                            "
+                        >
+
+                            Laudo disponível
+
+                        </span>
+
+
+                        <h3>
+
+                            Tomografia computadorizada
+
+                        </h3>
+
+
+                        <p>
+
+                            Exame de imagem • 12/08/2026
+
+                        </p>
+
+
+                        <div class="exam-bottom">
+
+
+                            <span>
+
+                                PDF disponível
+
+                            </span>
+
+
+                            <a
+                                class="btn outline small"
+                                href="exame.html"
+                            >
+
+                                Detalhes
+
+                            </a>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- EXAME 3 -->
+
+                    <div class="exam-card">
+
+
+                        <div
+                            class="exam-icon"
+                            style="
+                                background: #FFF3E8;
+                                color: #C56B22;
+                            "
+                        >
+
+                            ⌁
+
+                        </div>
+
+
+                        <span
+                            class="badge success"
+                            style="
+                                float: right;
+                                margin-top: -48px;
+                            "
+                        >
+
+                            Disponível
+
+                        </span>
+
+
+                        <h3>
+
+                            Ultrassonografia
+
+                        </h3>
+
+
+                        <p>
+
+                            Exame de imagem • 10/08/2026
+
+                        </p>
+
+
+                        <div class="exam-bottom">
+
+
+                            <span>
+
+                                Laudo disponível
+
+                            </span>
+
+
+                            <a
+                                class="btn outline small"
+                                href="exame.html"
+                            >
+
+                                Detalhes
+
+                            </a>
+
+
+                        </div>
+
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+        </main>
+
+
+    </div>
+
+
+    <!-- MENSAGEM FLUTUANTE -->
+
+    <div
+        id="toast"
+        class="toast"
+    >
+
+    </div>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script
+        src="script.js"
+    >
+
+    </script>
+
+
+</body>
+
+</html>
