@@ -13,7 +13,8 @@
             <section class="stat"><div class="stat-icon blue" aria-hidden="true">▣</div><div><span>Exames autorizados</span><strong>{{ exames_compartilhados }}</strong></div></section>
             <section class="stat"><div class="stat-icon teal" aria-hidden="true">◷</div><div><span>Notificações não lidas</span><strong>{{ notificacoes_nao_lidas }}</strong></div></section>
         </div>
-        <section class="card"><h2>Acesso aos exames</h2><p class="sub">O paciente controla as permissões e pode revogá-las quando quiser.</p><p><a class="btn primary" href="{{ url_for('clinical.exam_list') }}">Ver exames autorizados</a> <a class="btn outline" href="{{ url_for('clinical.notifications') }}">Notificações</a></p></section>
+        {% if pacientes %}<section class="card"><h2>Pacientes que autorizaram acesso clínico</h2><div class="table-wrap"><table class="table"><thead><tr><th>Paciente</th><th>Parentesco</th><th></th></tr></thead><tbody>{% for paciente in pacientes %}<tr><td>{{ paciente.nome }}</td><td>{{ paciente.parentesco or 'Não informado' }}</td><td><a href="{{ url_for('clinical.family_patient_record', patient_user_id=paciente.id) }}">Ver informações autorizadas</a></td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+        <section class="card"><h2>Acesso aos exames</h2><p class="sub">O paciente controla as permissões e pode revogá-las quando quiser. O acesso ao perfil não libera exames.</p><p><a class="btn primary" href="{{ url_for('clinical.exam_list') }}">Ver exames autorizados</a> <a class="btn outline" href="{{ url_for('clinical.notifications') }}">Notificações</a></p></section>
         <p><a href="{{ url_for('logout') }}">Sair da conta</a></p>
     </main>
 </body>

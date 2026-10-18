@@ -13,19 +13,47 @@
                 <ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>
             {% endif %}
         {% endwith %}
-        {% if ativo %}
-            <p>A autenticação em duas etapas já está ativa nesta conta.</p>
-        {% else %}
-            <p>Adicione esta conta ao seu aplicativo autenticador usando a chave abaixo e confirme com o código gerado.</p>
+        {% if ativo %}<p>2FA ativa pelo método: <strong>{{ metodo_atual }}</strong>.</p>{% else %}<p>A autenticação em duas etapas está inativa.</p>{% endif %}
+        <section class="card">
+            <h2>Aplicativo autenticador</h2>
+            <p>Adicione esta conta ao aplicativo usando a chave abaixo e confirme com o código atual.</p>
             <p><strong>Chave:</strong> {{ secret }}</p>
             <p><strong>URI de configuração:</strong> {{ uri }}</p>
             <form method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="metodo" value="totp">
                 <label for="codigo">Código do aplicativo autenticador</label>
                 <input id="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" required>
-                <button type="submit">Ativar 2FA</button>
+                <button type="submit">Ativar ou manter TOTP</button>
             </form>
-        {% endif %}
+        </section>
+        <section class="card">
+            <h2>Código enviado</h2>
+            <p>Escolha um canal configurado na sua conta. O código expira em 10 minutos.</p>
+            {% if metodo_pendente %}
+                <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="metodo" value="{{ metodo_pendente }}">
+                    <input type="hidden" name="acao" value="verificar">
+                    <label for="codigo_enviado">Código enviado por {{ metodo_pendente }}</label>
+                    <input id="codigo_enviado" name="codigo" inputmode="numeric" autocomplete="one-time-code" required>
+                    <button type="submit">Confirmar e ativar</button>
+                </form>
+            {% else %}
+                <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="metodo" value="email">
+                    <input type="hidden" name="acao" value="enviar">
+                    <button type="submit">Enviar código por e-mail</button>
+                </form>
+                <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="metodo" value="sms">
+                    <input type="hidden" name="acao" value="enviar">
+                    <button type="submit" {{ 'disabled' if not telefone_configurado }}>Enviar código por SMS</button>
+                </form>
+            {% endif %}
+        </section>
         <div class="actions"><a href="{{ url_for('dashboard') }}">Voltar ao painel</a></div>
     </div>
 </body>

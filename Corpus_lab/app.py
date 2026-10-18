@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import pyotp
+from email_validator import EmailNotValidError, validate_email
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -23,6 +24,7 @@ try:
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
     )
     from .database.database import get_connection, init_db, listar_usuarios
+    from .database.models import Autenticacao2FA, Usuario
     from .clinical import clinical
 except ImportError:
     from config import (
@@ -32,6 +34,7 @@ except ImportError:
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
     )
     from database.database import get_connection, init_db, listar_usuarios
+    from database.models import Autenticacao2FA, Usuario
     from clinical import clinical
 
 
@@ -85,6 +88,54 @@ def _send_code(app, channel, destination, code):
         _send_email(app, destination, message)
 
 
+def _issue_2fa_code(app, user_id, channel):
+    conn = get_connection(app)
+    user = conn.execute(
+        "SELECT nome, email, telefone FROM usuarios WHERE id = ? AND ativo = 1", (user_id,)
+    ).fetchone()
+    destination = user[1] if user and channel == "email" else user[2] if user else None
+    if not destination:
+        conn.close()
+        return False
+    recipient = Usuario(user_id, user[0], user[1], "", telefone=user[2])
+    challenge = Autenticacao2FA()
+    generated_codes = []
+    challenge.enviar_codigo(recipient, lambda _recipient, code: generated_codes.append(code))
+    code = generated_codes[0]
+    conn.execute(
+        "INSERT OR REPLACE INTO codigos_2fa (usuario_id, codigo_hash, canal, expira_em, tentativas) "
+        "VALUES (?, ?, ?, ?, 0)",
+        (user_id, generate_password_hash(code), channel, int(challenge.data_validade.timestamp()),),
+    )
+    conn.commit()
+    conn.close()
+    try:
+        _send_code(app, channel, destination, code)
+    except Exception:
+        app.logger.exception("Falha ao enviar o código de autenticação por %s", channel)
+        conn = get_connection(app)
+        conn.execute("DELETE FROM codigos_2fa WHERE usuario_id = ?", (user_id,))
+        conn.commit()
+        conn.close()
+        return False
+    return True
+
+
+def _verify_2fa_code(conn, user_id, code):
+    challenge = conn.execute(
+        "SELECT codigo_hash, expira_em, tentativas FROM codigos_2fa WHERE usuario_id = ?",
+        (user_id,),
+    ).fetchone()
+    if not challenge or challenge[1] < int(time.time()) or challenge[2] >= 5:
+        conn.execute("DELETE FROM codigos_2fa WHERE usuario_id = ?", (user_id,))
+        return False
+    if check_password_hash(challenge[0], code):
+        conn.execute("DELETE FROM codigos_2fa WHERE usuario_id = ?", (user_id,))
+        return True
+    conn.execute("UPDATE codigos_2fa SET tentativas = tentativas + 1 WHERE usuario_id = ?", (user_id,))
+    return False
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     app.config.from_mapping(
@@ -105,6 +156,7 @@ def create_app(test_config=None):
         ADMIN_USERNAME=ADMIN_USERNAME,
         ADMIN_BOOTSTRAP_PASSWORD=ADMIN_BOOTSTRAP_PASSWORD,
         MAX_CONTENT_LENGTH=22 * 1024 * 1024,
+        EMAIL_VERIFICATION_REQUIRED=True,
     )
     if test_config is not None:
         app.config.update(test_config)
@@ -181,6 +233,38 @@ def create_app(test_config=None):
             return redirect(url_for("clinical.professional_dashboard"))
         return redirect(url_for("dashboard"))
 
+    def persistir_cadastro(conn, dados):
+        cursor = conn.execute(
+            "INSERT INTO usuarios (nome, email, senha, username, telefone, tipo_conta) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (dados["nome"], dados["email"], dados["senha_hash"], dados["username"],
+             dados["telefone"], dados["tipo_conta"]),
+        )
+        usuario_id = cursor.lastrowid
+        if dados["tipo_conta"] == "paciente":
+            conn.execute(
+                "INSERT INTO pacientes (usuario_id, data_nascimento) VALUES (?, ?)",
+                (usuario_id, dados["data_nascimento"]),
+            )
+        else:
+            conn.execute("INSERT INTO responsaveis (usuario_id) VALUES (?)", (usuario_id,))
+            paciente_id = dados["paciente_id"]
+            if paciente_id:
+                if not paciente_id.isdigit():
+                    raise ValueError("Identificador de paciente inválido")
+                conn.execute(
+                    "INSERT INTO paciente_responsavel (paciente_id, responsavel_id, parentesco) "
+                    "SELECT ?, id, ? FROM responsaveis WHERE usuario_id = ?",
+                    (int(paciente_id), dados["parentesco"], usuario_id),
+                )
+                if conn.execute("SELECT changes()").fetchone()[0] == 0:
+                    raise ValueError("Paciente não encontrado")
+        conn.execute(
+            "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'cadastro.criado', ?, ?)",
+            (usuario_id, f'{{"tipo_conta": "{dados["tipo_conta"]}"}}', request.remote_addr),
+        )
+        return usuario_id
+
     @app.route("/")
     def home():
         if "user_id" in session:
@@ -205,6 +289,11 @@ def create_app(test_config=None):
             if tipo_conta not in ("paciente", "responsavel"):
                 flash("Selecione um tipo de cadastro válido.")
                 return redirect(url_for("cadastro"))
+            try:
+                email = validate_email(email, check_deliverability=False).normalized.lower()
+            except EmailNotValidError:
+                flash("Informe um endereço de e-mail válido.")
+                return redirect(url_for("cadastro"))
             if email in {"admin@exemplo.com", app.config["ADMIN_EMAIL"].lower()}:
                 flash("Este e-mail é reservado para a administração.")
                 return redirect(url_for("cadastro"))
@@ -217,49 +306,120 @@ def create_app(test_config=None):
 
             conn = get_connection(app)
             try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "INSERT INTO usuarios (nome, email, senha, username, telefone, tipo_conta) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (nome, email, generate_password_hash(senha), username, telefone, tipo_conta),
+                conn.execute(
+                    "DELETE FROM verificacoes_email WHERE expira_em <= ? OR tentativas >= 5",
+                    (int(time.time()),),
                 )
-                usuario_id = cursor.lastrowid
-                if tipo_conta == "paciente":
-                    cursor.execute(
-                        "INSERT INTO pacientes (usuario_id, data_nascimento) VALUES (?, ?)",
-                        (usuario_id, data_nascimento),
-                    )
-                else:
-                    cursor.execute("INSERT INTO responsaveis (usuario_id) VALUES (?)", (usuario_id,))
-                    if paciente_id:
-                        if not paciente_id.isdigit():
-                            raise ValueError("Identificador de paciente inválido")
-                        cursor.execute(
-                            "INSERT INTO paciente_responsavel (paciente_id, responsavel_id, parentesco) "
-                            "SELECT ?, id, ? FROM responsaveis WHERE usuario_id = ?",
-                            (int(paciente_id), parentesco, usuario_id),
-                        )
-                        if cursor.rowcount == 0:
-                            raise ValueError("Paciente não encontrado")
-                cursor.execute(
-                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'cadastro.criado', ?, ?)",
-                    (usuario_id, f'{{"tipo_conta": "{tipo_conta}"}}', request.remote_addr),
+                existing = conn.execute(
+                    "SELECT 1 FROM usuarios WHERE lower(email) = ? OR username = ?",
+                    (email, username),
+                ).fetchone()
+                if existing:
+                    conn.close()
+                    flash("Este e-mail ou nome de usuário já está cadastrado.")
+                    return redirect(url_for("cadastro"))
+                password_hash = generate_password_hash(senha)
+                if not app.config["EMAIL_VERIFICATION_REQUIRED"]:
+                    persistir_cadastro(conn, {
+                        "nome": nome, "email": email, "senha_hash": password_hash, "username": username,
+                        "telefone": telefone, "tipo_conta": tipo_conta, "data_nascimento": data_nascimento,
+                        "paciente_id": paciente_id, "parentesco": parentesco,
+                    })
+                    conn.commit()
+                    conn.close()
+                    flash("Cadastro realizado com sucesso! Faça login.")
+                    return redirect(url_for("login"))
+
+                codigo = f"{secrets.randbelow(1_000_000):06d}"
+                conn.execute(
+                    """INSERT INTO verificacoes_email
+                       (email, username, nome, senha_hash, telefone, tipo_conta, data_nascimento,
+                        paciente_id, parentesco, codigo_hash, expira_em, tentativas)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                       ON CONFLICT(email) DO UPDATE SET username = excluded.username, nome = excluded.nome,
+                        senha_hash = excluded.senha_hash, telefone = excluded.telefone,
+                        tipo_conta = excluded.tipo_conta, data_nascimento = excluded.data_nascimento,
+                        paciente_id = excluded.paciente_id, parentesco = excluded.parentesco,
+                        codigo_hash = excluded.codigo_hash, expira_em = excluded.expira_em, tentativas = 0""",
+                    (email, username, nome, password_hash, telefone, tipo_conta, data_nascimento,
+                     paciente_id or None, parentesco, generate_password_hash(codigo), int(time.time()) + 600),
                 )
                 conn.commit()
             except sqlite3.IntegrityError:
                 conn.rollback()
-                flash("Este e-mail ou nome de usuário já está cadastrado.")
+                conn.close()
+                flash("Este e-mail ou nome de usuário já está cadastrado ou aguardando verificação.")
                 return redirect(url_for("cadastro"))
             except ValueError as erro:
                 conn.rollback()
+                conn.close()
                 flash(str(erro))
                 return redirect(url_for("cadastro"))
-            finally:
+            conn.close()
+            try:
+                _send_email(app, email, f"Seu código de confirmação CorpusLab é {codigo}. Ele expira em 10 minutos.")
+            except Exception:
+                app.logger.exception("Falha ao enviar código de confirmação de e-mail")
+                conn = get_connection(app)
+                conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
+                conn.commit()
                 conn.close()
+                flash("Não foi possível enviar o código. Verifique o e-mail e a configuração do provedor.")
+                return redirect(url_for("cadastro"))
+            flash("Enviamos um código de confirmação para seu e-mail.")
+            return redirect(url_for("verificar_email", email=email))
 
-            flash("Cadastro realizado com sucesso! Faça login.")
-            return redirect(url_for("login"))
         return render_template("cadastro.html")
+
+    @app.route("/verificar-email", methods=["GET", "POST"])
+    def verificar_email():
+        email = request.form.get("email", "").strip().lower() if request.method == "POST" else request.args.get("email", "").strip().lower()
+        if request.method == "POST":
+            codigo = request.form.get("codigo", "").strip()
+            conn = get_connection(app)
+            pending = conn.execute(
+                "SELECT * FROM verificacoes_email WHERE email = ?", (email,)
+            ).fetchone()
+            if not pending:
+                conn.close()
+                flash("Não há cadastro aguardando confirmação para esse e-mail.")
+                return redirect(url_for("cadastro"))
+            if pending[10] < int(time.time()) or pending[11] >= 5:
+                conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
+                conn.commit()
+                conn.close()
+                flash("O código expirou ou excedeu as tentativas. Faça o cadastro novamente.")
+                return redirect(url_for("cadastro"))
+            if not check_password_hash(pending[9], codigo):
+                attempts = pending[11] + 1
+                if attempts >= 5:
+                    conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
+                    message = "Limite de tentativas atingido. Faça o cadastro novamente."
+                else:
+                    conn.execute("UPDATE verificacoes_email SET tentativas = ? WHERE email = ?", (attempts, email))
+                    message = "Código inválido. Confira o e-mail e tente novamente."
+                conn.commit()
+                conn.close()
+                flash(message)
+                return redirect(url_for("verificar_email", email=email))
+            dados = {
+                "email": pending[0], "username": pending[1], "nome": pending[2], "senha_hash": pending[3],
+                "telefone": pending[4], "tipo_conta": pending[5], "data_nascimento": pending[6],
+                "paciente_id": pending[7] or "", "parentesco": pending[8],
+            }
+            try:
+                persistir_cadastro(conn, dados)
+                conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
+                conn.commit()
+            except (sqlite3.IntegrityError, ValueError) as erro:
+                conn.rollback()
+                conn.close()
+                flash(str(erro) if isinstance(erro, ValueError) else "Este e-mail ou nome de usuário já está cadastrado.")
+                return redirect(url_for("cadastro"))
+            conn.close()
+            flash("E-mail confirmado e cadastro concluído. Faça login.")
+            return redirect(url_for("login"))
+        return render_template("verificar_email.html", email=email)
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -271,25 +431,39 @@ def create_app(test_config=None):
                 f"{identificador}:{request.remote_addr or 'unknown'}".encode()
             ).hexdigest()
             conn = get_connection(app)
+            usuario = conn.execute(
+                "SELECT id, nome, email, senha, totp_secret, totp_ativo, tipo_conta, ativo, two_factor_method, "
+                "bloqueado_ate, tentativas_login FROM usuarios WHERE username = ? OR email = ?",
+                (identificador, identificador),
+            ).fetchone()
+            if usuario and usuario[9] and usuario[9] > agora:
+                conn.execute(
+                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip, risco) "
+                    "VALUES (?, 'login.conta_bloqueada', '{}', ?, 'alto')",
+                    (usuario[0], request.remote_addr),
+                )
+                conn.commit()
+                conn.close()
+                flash("Esta conta está bloqueada por excesso de tentativas. Aguarde 15 minutos.")
+                return redirect(url_for("login"))
             bloqueio = conn.execute(
                 "SELECT tentativas, bloqueado_ate FROM bloqueios_login WHERE chave = ?",
                 (chave_bloqueio,),
             ).fetchone()
             if bloqueio and bloqueio[1] and bloqueio[1] > agora:
                 conn.execute(
-                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (NULL, 'login.bloqueado', '{}', ?)",
+                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip, risco) VALUES (NULL, 'login.bloqueado', '{}', ?, 'alto')",
                     (request.remote_addr,),
                 )
                 conn.commit()
                 conn.close()
                 flash("Muitas tentativas inválidas. Aguarde 15 minutos para tentar novamente.")
                 return redirect(url_for("login"))
-            usuario = conn.execute(
-                "SELECT id, nome, email, senha, totp_secret, totp_ativo, tipo_conta, ativo "
-                "FROM usuarios WHERE username = ? OR email = ?",
-                (identificador, identificador),
-            ).fetchone()
-            if usuario and usuario[7] and check_password_hash(usuario[3], senha):
+            domain_user = Usuario(
+                usuario[0], usuario[1], usuario[2], usuario[3],
+                tipo_conta=usuario[6], ativo=bool(usuario[7]),
+            ) if usuario else None
+            if domain_user and domain_user.login(senha):
                 conn.execute("DELETE FROM bloqueios_login WHERE chave = ?", (chave_bloqueio,))
                 conn.execute("UPDATE usuarios SET tentativas_login = 0, bloqueado_ate = NULL WHERE id = ?", (usuario[0],))
                 conn.execute(
@@ -301,11 +475,19 @@ def create_app(test_config=None):
                 if usuario[5]:
                     session.clear()
                     session["pending_2fa_user_id"] = usuario[0]
+                    session["pending_2fa_method"] = usuario[8]
+                    if usuario[8] in {"email", "sms"}:
+                        if not _issue_2fa_code(app, usuario[0], usuario[8]):
+                            session.clear()
+                            flash("Não foi possível enviar o código de autenticação. Verifique o canal configurado.")
+                            return redirect(url_for("login"))
                     return redirect(url_for("verificar_2fa"))
                 return concluir_login((usuario[0], usuario[1], usuario[2], usuario[6]))
             tentativas = 0 if bloqueio and bloqueio[1] and bloqueio[1] <= agora else (bloqueio[0] if bloqueio else 0)
             tentativas += 1
             bloqueado_ate = agora + 900 if tentativas >= 5 else None
+            account_notice_email = None
+            account_blocked_until = None
             conn.execute(
                 """INSERT INTO bloqueios_login (chave, tentativas, bloqueado_ate) VALUES (?, ?, ?)
                    ON CONFLICT(chave) DO UPDATE SET tentativas = excluded.tentativas,
@@ -313,17 +495,35 @@ def create_app(test_config=None):
                 (chave_bloqueio, tentativas, bloqueado_ate),
             )
             if usuario:
+                account_attempts = 0 if usuario[9] and usuario[9] <= agora else (usuario[10] or 0)
+                account_attempts += 1
+                account_blocked_until = agora + 900 if account_attempts >= 5 else None
                 conn.execute(
                     "UPDATE usuarios SET tentativas_login = ?, bloqueado_ate = ? WHERE id = ?",
-                    (tentativas, bloqueado_ate, usuario[0]),
+                    (account_attempts, account_blocked_until, usuario[0]),
                 )
+                if account_attempts == 5:
+                    conn.execute(
+                        "INSERT INTO notificacoes (usuario_id, tipo, mensagem) VALUES (?, 'conta_bloqueada', ?)",
+                        (usuario[0], "Sua conta foi bloqueada por 15 minutos após cinco tentativas de login inválidas."),
+                    )
+                    account_notice_email = usuario[2]
             conn.execute(
-                "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'login.falha', ?, ?)",
+                "INSERT INTO auditoria (ator_id, acao, detalhes, ip, risco) VALUES (?, 'login.falha', ?, ?, 'alto')",
                 (usuario[0] if usuario else None, f'{{"tentativas": {tentativas}}}', request.remote_addr),
             )
             conn.commit()
             conn.close()
-            if bloqueado_ate:
+            if account_notice_email and (app.config.get("EMAIL_SENDER") or app.config.get("EMAIL_HOST")):
+                try:
+                    _send_email(
+                        app,
+                        account_notice_email,
+                        "Sua conta CorpusLab foi bloqueada por 15 minutos após cinco tentativas inválidas de login.",
+                    )
+                except Exception:
+                    app.logger.exception("Falha ao notificar bloqueio da conta")
+            if bloqueado_ate or account_blocked_until:
                 flash("Muitas tentativas inválidas. Aguarde 15 minutos para tentar novamente.")
             else:
                 flash("Usuário ou senha inválidos.")
@@ -339,10 +539,16 @@ def create_app(test_config=None):
             codigo = request.form.get("codigo", "").replace(" ", "")
             conn = get_connection(app)
             usuario = conn.execute(
-                "SELECT id, nome, email, totp_secret, tipo_conta FROM usuarios WHERE id = ? AND totp_ativo = 1 AND ativo = 1",
+                "SELECT id, nome, email, totp_secret, tipo_conta, two_factor_method FROM usuarios "
+                "WHERE id = ? AND totp_ativo = 1 AND ativo = 1",
                 (usuario_id,),
             ).fetchone()
-            if usuario and pyotp.TOTP(usuario[3]).verify(codigo, valid_window=1):
+            valido = bool(usuario and (
+                _verify_2fa_code(conn, usuario_id, codigo)
+                if usuario[5] in {"email", "sms"}
+                else pyotp.TOTP(usuario[3]).verify(codigo, valid_window=1)
+            ))
+            if valido:
                 conn.execute(
                     "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'login.2fa_aprovado', '{}', ?)",
                     (usuario[0], request.remote_addr),
@@ -350,16 +556,17 @@ def create_app(test_config=None):
                 conn.commit()
                 conn.close()
                 session.pop("pending_2fa_user_id", None)
+                session.pop("pending_2fa_method", None)
                 return concluir_login(usuario[:3] + (usuario[4],))
             if usuario:
                 conn.execute(
-                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'login.2fa_falha', '{}', ?)",
+                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip, risco) VALUES (?, 'login.2fa_falha', '{}', ?, 'alto')",
                     (usuario[0], request.remote_addr),
                 )
                 conn.commit()
             conn.close()
             flash("Código de autenticação inválido.")
-        return render_template("verificar_2fa.html")
+        return render_template("verificar_2fa.html", metodo=session.get("pending_2fa_method", "totp"))
 
     @app.route("/seguranca/2fa", methods=["GET", "POST"])
     def configurar_2fa():
@@ -369,7 +576,8 @@ def create_app(test_config=None):
             return redirect(url_for("login"))
         conn = get_connection(app)
         usuario = conn.execute(
-            "SELECT nome, email, totp_secret, totp_ativo FROM usuarios WHERE id = ?",
+            "SELECT nome, email, totp_secret, totp_ativo, two_factor_method, telefone "
+            "FROM usuarios WHERE id = ?",
             (usuario_id,),
         ).fetchone()
         if not usuario:
@@ -381,21 +589,43 @@ def create_app(test_config=None):
             conn.execute("UPDATE usuarios SET totp_secret = ? WHERE id = ?", (secret, usuario_id))
             conn.commit()
         if request.method == "POST":
+            method = request.form.get("metodo", "totp")
+            action = request.form.get("acao", "verificar")
+            if method in {"email", "sms"} and action == "enviar":
+                conn.close()
+                if _issue_2fa_code(app, usuario_id, method):
+                    session["pending_2fa_setup_method"] = method
+                    flash("Código enviado. Ele expira em 10 minutos.")
+                else:
+                    flash("Não foi possível enviar o código. Verifique o e-mail/telefone e o provedor configurado.")
+                return redirect(url_for("configurar_2fa"))
             codigo = request.form.get("codigo", "").replace(" ", "")
-            if pyotp.TOTP(secret).verify(codigo, valid_window=1):
-                conn.execute("UPDATE usuarios SET totp_ativo = 1 WHERE id = ?", (usuario_id,))
+            if method in {"email", "sms"}:
+                valido = session.get("pending_2fa_setup_method") == method and _verify_2fa_code(conn, usuario_id, codigo)
+            else:
+                valido = pyotp.TOTP(secret).verify(codigo, valid_window=1)
+            if valido:
                 conn.execute(
-                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'seguranca.2fa_ativada', '{}', ?)",
-                    (usuario_id, request.remote_addr),
+                    "UPDATE usuarios SET totp_ativo = 1, two_factor_method = ? WHERE id = ?",
+                    (method, usuario_id),
+                )
+                conn.execute(
+                    "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'seguranca.2fa_ativada', ?, ?)",
+                    (usuario_id, f'{{"metodo": "{method}"}}', request.remote_addr),
                 )
                 conn.commit()
                 conn.close()
+                session.pop("pending_2fa_setup_method", None)
                 flash("Autenticação em dois fatores ativada.")
                 return redirect(url_for("dashboard"))
             flash("Código inválido. Confira o aplicativo autenticador e tente novamente.")
         conn.close()
         uri = pyotp.TOTP(secret).provisioning_uri(name=usuario[1], issuer_name="CorpusLab")
-        return render_template("configurar_2fa.html", secret=secret, uri=uri, ativo=bool(usuario[3]))
+        return render_template(
+            "configurar_2fa.html", secret=secret, uri=uri, ativo=bool(usuario[3]),
+            metodo_atual=usuario[4], telefone_configurado=bool(usuario[5]),
+            metodo_pendente=session.get("pending_2fa_setup_method"),
+        )
 
     @app.route("/recuperar-senha", methods=["GET", "POST"])
     def recuperar_senha():

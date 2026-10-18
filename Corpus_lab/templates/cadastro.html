@@ -18,7 +18,7 @@
 
         <p class="register-eyebrow">CADASTRO SEGURO</p>
         <h1>Crie seu acesso</h1>
-        <p class="register-subtitle">Informe seus dados para acessar o acompanhamento.</p>
+        <p class="register-subtitle">Confirme seu e-mail para ativar o acesso ao acompanhamento.</p>
 
         {% with messages = get_flashed_messages() %}
             {% if messages %}
@@ -54,7 +54,7 @@
             <label for="senha">Senha</label>
             <input id="senha" name="senha" type="password" autocomplete="new-password" required>
 
-            <button class="register-submit" type="submit">Criar conta <span aria-hidden="true">→</span></button>
+            <button class="register-submit" type="submit">Enviar código de confirmação <span aria-hidden="true">→</span></button>
         </form>
 
         <p class="register-login">Já tem uma conta? <a href="{{ url_for('login') }}">Entrar</a></p>

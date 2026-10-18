@@ -16,6 +16,7 @@
             <div class="eyebrow">EXAME · {{ exame.data_exame }}</div>
             <h1>{{ exame.tipo }}</h1>
             <p>{{ exame.descricao or 'Sem descrição adicional.' }}</p>
+            <p><strong>Status:</strong> {{ exame.status|replace('_', ' ')|title }}</p>
             <p><strong>Paciente:</strong> {{ exame.paciente_nome }} · <strong>Profissional:</strong> {{ exame.profissional_nome or 'Não informado' }}</p>
             {% if exame.nome_arquivo %}
                 {% if exame.mime_type == 'application/pdf' %}
@@ -26,7 +27,7 @@
                 {% if pode_baixar %}<a class="btn primary" href="{{ url_for('clinical.exam_download', exam_id=exame.id) }}">Baixar exame autorizado</a>{% endif %}
             {% else %}<p class="empty">Este registro não possui arquivo anexado.</p>{% endif %}
 
-            {% if exame.laudo %}<h2>Laudo</h2><div class="clinical"><p>{{ exame.laudo }}</p></div>{% endif %}
+            {% if exame.laudo %}<h2>Laudo</h2><p><small>Emitido em {{ exame.laudo_data_emissao or 'data não registrada' }}{% if exame.laudo_medico_nome %} · {{ exame.laudo_medico_nome }}{% endif %}</small></p><div class="clinical"><p>{{ exame.laudo }}</p></div>{% endif %}
             {% if exame.prontuario_url %}<p><a class="btn outline" href="{{ url_for('clinical.open_record', exam_id=exame.id) }}">Consultar prontuário eletrônico</a></p>{% endif %}
         </section>
 
@@ -52,6 +53,15 @@
         {% endif %}
 
         {% if identidade.role in ['profissional', 'admin'] %}
+            <section class="card">
+                <h2>Atualizar status</h2>
+                <form method="post" action="{{ url_for('clinical.update_exam_status', exam_id=exame.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="status">Status do exame</label>
+                    <select id="status" name="status"><option value="disponivel" {{ 'selected' if exame.status == 'disponivel' }}>Disponível</option><option value="em_analise" {{ 'selected' if exame.status == 'em_analise' }}>Em análise</option><option value="concluido" {{ 'selected' if exame.status == 'concluido' }}>Concluído</option></select>
+                    <button class="btn outline" type="submit">Salvar status</button>
+                </form>
+            </section>
             <section class="card">
                 <h2>Anexar ou atualizar laudo</h2>
                 <form method="post" action="{{ url_for('clinical.attach_report', exam_id=exame.id) }}">

@@ -7,3 +7,6 @@ MarkupSafe==3.0.3
 Werkzeug==3.1.8
 pyotp==2.9.0
 cryptography>=42,<47
+reportlab>=4.2,<5
+Pillow>=10,<13
+email-validator>=2.2,<3

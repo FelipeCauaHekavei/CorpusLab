@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CorpusLab | Informações autorizadas</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('clinical.family_dashboard') }}">Voltar à área da família</a></p>
+        <div class="heading"><div><div class="eyebrow">ACESSO CLÍNICO CONSENTIDO</div><h1>{{ paciente.nome }}</h1><p>{{ paciente.parentesco or 'Parentesco não informado' }}</p></div></div>
+        <section class="card">
+            <h2>Dados do paciente</h2>
+            <p><strong>Data de nascimento:</strong> {{ paciente.data_nascimento or 'Não informada' }}</p>
+            <h3>Histórico clínico</h3><p class="clinical">{{ paciente.historico_clinico or 'Nenhuma informação registrada.' }}</p>
+            <h3>Informações do prontuário</h3><p class="clinical">{{ paciente.prontuario_informacoes or 'Nenhuma informação registrada.' }}</p>
+            <p class="sub">Exames não são incluídos nesta autorização. Consulte somente exames compartilhados individualmente pelo paciente.</p>
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CorpusLab | Prontuário clínico</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('clinical.professional_dashboard') }}">Voltar ao painel profissional</a> · <a href="{{ url_for('clinical.exam_list', paciente_usuario_id=paciente.id) }}">Exames autorizados</a></p>
+        <div class="heading"><div><div class="eyebrow">PRONTUÁRIO · ACESSO REGISTRADO</div><h1>{{ paciente.nome }}</h1><p>Data de nascimento: {{ paciente.data_nascimento or 'Não informada' }}</p></div></div>
+        {% with messages = get_flashed_messages() %}{% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
+        <section class="card"><h2>Histórico clínico</h2><p class="clinical">{{ paciente.historico_clinico or 'Nenhuma informação registrada.' }}</p><h2>Informações do prontuário</h2><p class="clinical">{{ paciente.prontuario_informacoes or 'Nenhuma informação registrada.' }}</p>
+            {% if identidade.role == 'profissional' %}<form method="post" action="{{ url_for('clinical.professional_update_patient_record', patient_user_id=paciente.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label for="historico_clinico">Atualizar histórico clínico</label><textarea id="historico_clinico" name="historico_clinico" maxlength="8000" rows="6">{{ paciente.historico_clinico or '' }}</textarea><label for="prontuario_informacoes">Atualizar informações do prontuário</label><textarea id="prontuario_informacoes" name="prontuario_informacoes" maxlength="4000" rows="4">{{ paciente.prontuario_informacoes or '' }}</textarea><button class="btn primary" type="submit">Salvar atualização clínica</button></form>{% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -13,7 +13,7 @@
                 <ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>
             {% endif %}
         {% endwith %}
-        <p>Digite o código atual do seu aplicativo autenticador.</p>
+        <p>{% if metodo == 'totp' %}Digite o código atual do seu aplicativo autenticador.{% else %}Digite o código enviado por {{ metodo }}. Ele expira em 10 minutos.{% endif %}</p>
         <form method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="codigo">Código de autenticação</label>

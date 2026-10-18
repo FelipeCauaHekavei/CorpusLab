@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CorpusLab | Consentimento</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('dashboard') }}">Voltar ao painel</a> · <a href="{{ url_for('clinical.patient_profile') }}">Perfil clínico</a></p>
+        <div class="heading"><div><div class="eyebrow">CONSENTIMENTO · VERSÃO 1.0</div><h1>Termo de consentimento</h1><p>Revise o texto antes de registrar sua decisão.</p></div></div>
+        {% with messages = get_flashed_messages() %}{% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
+        <section class="card">
+            <h2>Uso e compartilhamento de dados</h2>
+            <p>Autorizo o tratamento e o compartilhamento dos meus dados clínicos somente com pessoas e profissionais que eu autorizar no CorpusLab. Posso revogar acessos a qualquer momento.</p>
+            {% if tcle %}
+                <p><strong>Status:</strong> Assinado em {{ tcle.data_assinatura }}.</p>
+                <p><strong>Assinatura registrada:</strong> {{ tcle.assinatura_digital }}</p>
+            {% else %}
+                <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label><input type="checkbox" name="consentimento" required> Li e concordo com o termo acima.</label>
+                    <label for="assinatura_digital">Digite seu nome completo para assinar</label><input id="assinatura_digital" name="assinatura_digital" autocomplete="name" required>
+                    <button class="btn primary" type="submit">Registrar consentimento</button>
+                </form>
+            {% endif %}
+            <p class="sub">Este registro eletrônico documenta o aceite no sistema; sua adequação jurídica deve ser validada pela instituição responsável.</p>
+        </section>
+    </main>
+</body>
+</html>

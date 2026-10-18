@@ -4,11 +4,13 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import smtplib
 import sqlite3
 from datetime import date, datetime, timezone
 from email.message import EmailMessage
 from urllib.parse import urlparse
+from xml.sax.saxutils import escape
 
 from cryptography.fernet import Fernet, InvalidToken
 from flask import (
@@ -27,11 +29,26 @@ from flask import (
 )
 from werkzeug.security import generate_password_hash
 from werkzeug.utils import secure_filename
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 try:
     from .database.database import get_connection
+    from .database.models import (
+        Compartilhamento, Exame, Laudo, LoginAcesso, Notificacao, Paciente,
+        Responsavel, TCLE, Usuario,
+    )
 except ImportError:
     from database.database import get_connection
+    from database.models import (
+        Compartilhamento, Exame, Laudo, LoginAcesso, Notificacao, Paciente,
+        Responsavel, TCLE, Usuario,
+    )
 
 
 clinical = Blueprint("clinical", __name__)
@@ -77,26 +94,40 @@ def require_login():
     return None
 
 
-def _audit(conn, action, actor_id=None, patient_user_id=None, exam_id=None, details=None):
+def _audit(conn, action, actor_id=None, patient_user_id=None, exam_id=None, details=None, risk="baixo"):
+    actor = actor_id if actor_id is not None else session.get("user_id")
+    event = LoginAcesso.registrar(Usuario(actor, "", "", ""), action, risk)
     conn.execute(
-        "INSERT INTO auditoria (ator_id, paciente_usuario_id, exame_id, acao, detalhes, ip) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO auditoria (ator_id, paciente_usuario_id, exame_id, acao, detalhes, ip, risco) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
-            actor_id if actor_id is not None else session.get("user_id"),
+            event.usuario_id,
             patient_user_id,
             exam_id,
-            action,
+            event.acao,
             json.dumps(details or {}, ensure_ascii=True),
             request.remote_addr,
+            event.risco,
         ),
     )
 
 
 def _notify(conn, user_id, kind, message, exam_id=None):
+    recipient = Usuario(user_id, "", "", "")
+    notice = Notificacao(tipo=kind, mensagem=message, destinatario_id=user_id)
+    notice.enviar(recipient)
     conn.execute(
-        "INSERT INTO notificacoes (usuario_id, tipo, mensagem, exame_id) VALUES (?, ?, ?, ?)",
-        (user_id, kind, message, exam_id),
+        "INSERT INTO notificacoes (usuario_id, tipo, mensagem, exame_id, criada_em) VALUES (?, ?, ?, ?, ?)",
+        (notice.destinatario_id, notice.tipo, notice.mensagem, exam_id,
+         notice.data_hora.strftime("%Y-%m-%d %H:%M:%S")),
     )
+
+
+def _has_current_tcle(conn, patient_user_id):
+    return bool(conn.execute(
+        "SELECT 1 FROM tcles WHERE paciente_usuario_id = ? AND versao = '1.0' AND status = 'assinado' LIMIT 1",
+        (patient_user_id,),
+    ).fetchone())
 
 
 def _deliver_email(address, subject, message):
@@ -131,6 +162,14 @@ def _fernet():
     return Fernet(key)
 
 
+def _encrypt_clinical_text(value):
+    return _fernet().encrypt(value.encode("utf-8")) if value else None
+
+
+def _decrypt_clinical_text(value):
+    return _fernet().decrypt(value).decode("utf-8") if value else ""
+
+
 def _validate_file(filename, content):
     safe_name = secure_filename(filename or "")
     extension = safe_name.rpartition(".")[2].lower()
@@ -149,6 +188,31 @@ def _validate_file(filename, content):
     return safe_name, mime_type
 
 
+def _downloadable_pdf(content, mime_type, filename):
+    if mime_type == "application/pdf":
+        return content, filename
+    image = ImageReader(io.BytesIO(content))
+    image_width, image_height = image.getSize()
+    page_width, page_height = A4
+    margin = 15 * mm
+    scale = min((page_width - 2 * margin) / image_width, (page_height - 2 * margin) / image_height)
+    width, height = image_width * scale, image_height * scale
+    output = io.BytesIO()
+    document = canvas.Canvas(output, pagesize=A4)
+    document.drawImage(
+        image,
+        (page_width - width) / 2,
+        (page_height - height) / 2,
+        width=width,
+        height=height,
+        preserveAspectRatio=True,
+        mask="auto",
+    )
+    document.save()
+    stem = filename.rpartition(".")[0] or filename
+    return output.getvalue(), f"{stem}.pdf"
+
+
 def _validate_prontuario_url(value):
     value = (value or "").strip()
     parsed = urlparse(value)
@@ -161,12 +225,15 @@ def _exam_query():
     return """
         SELECT e.id, e.tipo, e.descricao, e.data_exame, e.nome_arquivo,
                e.mime_type, e.laudo, e.prontuario_url, e.origem, e.criado_em,
-               p.usuario_id AS paciente_usuario_id, paciente.nome AS paciente_nome,
-               profissional.nome AS profissional_nome
+               e.status, p.usuario_id AS paciente_usuario_id, paciente.nome AS paciente_nome,
+               profissional.nome AS profissional_nome, laudo.id AS laudo_id,
+               laudo.data_emissao AS laudo_data_emissao, autor_laudo.nome AS laudo_medico_nome
         FROM exames e
         JOIN pacientes p ON p.id = e.paciente_id
         JOIN usuarios paciente ON paciente.id = p.usuario_id
         LEFT JOIN usuarios profissional ON profissional.id = e.profissional_id
+        LEFT JOIN laudos laudo ON laudo.exame_id = e.id
+        LEFT JOIN usuarios autor_laudo ON autor_laudo.id = laudo.medico_responsavel_id
     """
 
 
@@ -193,7 +260,14 @@ def _can_access(conn, exam, identity, permission="visualizar"):
     ).fetchone()
     if not share:
         return False
-    return bool(share["pode_visualizar"] if permission == "visualizar" else share["pode_baixar"])
+    level = "visualizar_baixar" if share["pode_visualizar"] and share["pode_baixar"] else (
+        "baixar" if share["pode_baixar"] else "visualizar"
+    )
+    return Compartilhamento(
+        paciente_id=exam["paciente_usuario_id"],
+        responsavel_id=identity["id"],
+        nivel_permissao=level,
+    ).permite(permission)
 
 
 def _record_denied(conn, exam, identity, action):
@@ -203,6 +277,7 @@ def _record_denied(conn, exam, identity, action):
         actor_id=identity["id"],
         patient_user_id=exam["paciente_usuario_id"],
         exam_id=exam["id"],
+        risk="alto",
     )
     cutoff = datetime.fromtimestamp(datetime.now().timestamp() - 900, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     count = conn.execute(
@@ -229,8 +304,11 @@ def _save_exam(conn, patient_user_id, professional_id, exam_type, exam_date, des
     except (TypeError, ValueError) as error:
         raise ValueError("Informe uma data de exame válida.") from error
     record_url = _validate_prontuario_url(record_url)
-    encrypted = _fernet().encrypt(content) if content else None
-    file_hash = hashlib.sha256(content).hexdigest() if content else None
+    domain_exam = Exame(tipo=exam_type, data_realizacao=parsed_date, paciente_id=patient["id"])
+    if content:
+        domain_exam.upload(content)
+    encrypted = _fernet().encrypt(domain_exam.arquivo) if domain_exam.arquivo else None
+    file_hash = hashlib.sha256(domain_exam.arquivo).hexdigest() if domain_exam.arquivo else None
     if external_id:
         conn.execute(
             """INSERT INTO exames
@@ -269,6 +347,16 @@ def _save_exam(conn, patient_user_id, professional_id, exam_type, exam_date, des
              record_url, origin),
         )
         exam_id = cursor.lastrowid
+    if report:
+        domain_report = Laudo(conteudo=report, medico_responsavel=str(professional_id or ""))
+        domain_report.anexar_ao_exame(domain_exam)
+        conn.execute(
+            """INSERT INTO laudos (exame_id, conteudo, data_emissao, medico_responsavel_id)
+               VALUES (?, ?, ?, ?) ON CONFLICT(exame_id) DO UPDATE SET
+               conteudo = excluded.conteudo, data_emissao = excluded.data_emissao,
+               medico_responsavel_id = COALESCE(excluded.medico_responsavel_id, laudos.medico_responsavel_id)""",
+            (exam_id, domain_report.conteudo, domain_report.data_emissao.isoformat(timespec="seconds"), professional_id),
+        )
     return exam_id
 
 
@@ -288,6 +376,162 @@ def _send_notice_safely(address, subject, message):
         current_app.logger.exception("Falha ao entregar notificação por e-mail")
 
 
+@clinical.route("/perfil", methods=["GET", "POST"])
+def patient_profile():
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "paciente":
+        conn.close()
+        abort(403)
+    patient = conn.execute(
+        "SELECT data_nascimento, historico_clinico_cifrado, prontuario_informacoes_cifradas "
+        "FROM pacientes WHERE usuario_id = ?",
+        (identity["id"],),
+    ).fetchone()
+    if request.method == "POST":
+        birth_date = request.form.get("data_nascimento", "").strip() or None
+        history = request.form.get("historico_clinico", "").strip()
+        record_info = request.form.get("prontuario_informacoes", "").strip()
+        if len(history) > 8000 or len(record_info) > 4000:
+            conn.close()
+            flash("As informações excedem o limite permitido.")
+            return redirect(url_for("clinical.patient_profile"))
+        if birth_date:
+            try:
+                date.fromisoformat(birth_date)
+            except ValueError:
+                conn.close()
+                flash("Informe uma data de nascimento válida.")
+                return redirect(url_for("clinical.patient_profile"))
+        conn.execute(
+            "UPDATE pacientes SET data_nascimento = ?, historico_clinico_cifrado = ?, "
+            "prontuario_informacoes_cifradas = ? WHERE usuario_id = ?",
+            (birth_date, _encrypt_clinical_text(history), _encrypt_clinical_text(record_info), identity["id"]),
+        )
+        _audit(conn, "paciente.dados_clinicos_atualizados", patient_user_id=identity["id"])
+        conn.commit()
+        conn.close()
+        flash("Informações clínicas atualizadas.")
+        return redirect(url_for("clinical.patient_profile"))
+    patient = dict(patient)
+    patient["historico_clinico"] = _decrypt_clinical_text(patient.pop("historico_clinico_cifrado"))
+    patient["prontuario_informacoes"] = _decrypt_clinical_text(patient.pop("prontuario_informacoes_cifradas"))
+    responsible = conn.execute(
+        """SELECT r.id AS responsavel_id, u.nome, u.username, pr.parentesco, pr.consentido_em
+           FROM paciente_responsavel pr JOIN pacientes p ON p.id = pr.paciente_id
+           JOIN responsaveis r ON r.id = pr.responsavel_id JOIN usuarios u ON u.id = r.usuario_id
+           WHERE p.usuario_id = ? AND pr.revogado_em IS NULL ORDER BY pr.consentido_em DESC, u.nome""",
+        (identity["id"],),
+    ).fetchall()
+    conn.close()
+    return render_template("perfil_paciente.html", identidade=identity, paciente=patient, responsaveis=responsible)
+
+
+@clinical.route("/perfil/acessos-familiares", methods=["POST"])
+def authorize_family_access():
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "paciente":
+        conn.close()
+        abort(403)
+    if not _has_current_tcle(conn, identity["id"]):
+        conn.close()
+        flash("Assine o TCLE vigente antes de autorizar acesso familiar.")
+        return redirect(url_for("clinical.sign_tcle"))
+    target_name = request.form.get("responsavel", "").strip().lower()
+    target = conn.execute(
+        "SELECT r.id, u.id AS usuario_id FROM responsaveis r JOIN usuarios u ON u.id = r.usuario_id "
+        "WHERE (u.username = ? OR u.email = ?) AND u.ativo = 1",
+        (target_name, target_name),
+    ).fetchone()
+    patient = conn.execute("SELECT id FROM pacientes WHERE usuario_id = ?", (identity["id"],)).fetchone()
+    if not target or not patient:
+        conn.close()
+        flash("Não encontramos uma conta ativa de familiar/responsável.")
+        return redirect(url_for("clinical.patient_profile"))
+    now = _now()
+    conn.execute(
+        """INSERT INTO paciente_responsavel
+           (paciente_id, responsavel_id, consentido_em, revogado_em) VALUES (?, ?, ?, NULL)
+           ON CONFLICT(paciente_id, responsavel_id) DO UPDATE SET
+           consentido_em = excluded.consentido_em, revogado_em = NULL""",
+        (patient["id"], target["id"], now),
+    )
+    _audit(conn, "acesso_familiar.autorizado", patient_user_id=identity["id"],
+           details={"responsavel_id": target["usuario_id"]})
+    _notify(conn, target["usuario_id"], "acesso_paciente_autorizado",
+            f"{identity['nome']} autorizou o acesso às informações clínicas compartilhadas.")
+    conn.commit()
+    conn.close()
+    flash("Acesso familiar autorizado. Exames continuam dependendo de compartilhamento individual.")
+    return redirect(url_for("clinical.patient_profile"))
+
+
+@clinical.route("/perfil/acessos-familiares/<int:responsible_id>/revogar", methods=["POST"])
+def revoke_family_access(responsible_id):
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "paciente":
+        conn.close()
+        abort(403)
+    cursor = conn.execute(
+          """UPDATE paciente_responsavel SET revogado_em = ? WHERE responsavel_id = ? AND revogado_em IS NULL
+           AND paciente_id = (SELECT id FROM pacientes WHERE usuario_id = ?)""",
+          (_now(), responsible_id, identity["id"]),
+    )
+    if cursor.rowcount:
+        _audit(conn, "acesso_familiar.revogado", patient_user_id=identity["id"],
+               details={"responsavel_id": responsible_id})
+    conn.commit()
+    conn.close()
+    return redirect(url_for("clinical.patient_profile"))
+
+
+@clinical.route("/tcle", methods=["GET", "POST"])
+def sign_tcle():
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "paciente":
+        conn.close()
+        abort(403)
+    current = conn.execute(
+        "SELECT id, assinatura_digital, data_assinatura FROM tcles "
+        "WHERE paciente_usuario_id = ? AND versao = '1.0' AND status = 'assinado' ORDER BY id DESC LIMIT 1",
+        (identity["id"],),
+    ).fetchone()
+    if request.method == "POST":
+        signature = request.form.get("assinatura_digital", "").strip()
+        if request.form.get("consentimento") != "on" or signature.casefold() != identity["nome"].strip().casefold():
+            conn.close()
+            flash("Marque o consentimento e digite seu nome completo para assinar.")
+            return redirect(url_for("clinical.sign_tcle"))
+        term = (
+            "Autorizo o tratamento e o compartilhamento dos meus dados clínicos somente com "
+            "pessoas e profissionais que eu autorizar no CorpusLab. Posso revogar acessos a qualquer momento."
+        )
+        patient = Paciente(identity["id"], identity["nome"], identity["email"], "")
+        consent = TCLE(versao="1.0")
+        try:
+            consent.assinar(patient, signature)
+        except ValueError:
+            conn.close()
+            flash("Marque o consentimento e digite seu nome completo para assinar.")
+            return redirect(url_for("clinical.sign_tcle"))
+        cursor = conn.execute(
+            "INSERT INTO tcles (paciente_usuario_id, versao, termo, assinatura_digital, status, data_assinatura) "
+            "VALUES (?, '1.0', ?, ?, 'assinado', ?)",
+            (identity["id"], term, consent.assinatura_digital,
+             consent.data_assinatura.strftime("%Y-%m-%d %H:%M:%S")),
+        )
+        _audit(conn, "tcle.assinado", patient_user_id=identity["id"], details={"tcle_id": cursor.lastrowid})
+        conn.commit()
+        conn.close()
+        flash("Consentimento registrado.")
+        return redirect(url_for("clinical.sign_tcle"))
+    conn.close()
+    return render_template("tcle.html", identidade=identity, tcle=current)
+
+
 @clinical.route("/familia")
 def family_dashboard():
     conn = _connect()
@@ -304,9 +548,47 @@ def family_dashboard():
         "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = ? AND lida_em IS NULL",
         (identity["id"],),
     ).fetchone()[0]
+    patients = conn.execute(
+        """SELECT u.id, u.nome, pr.parentesco FROM paciente_responsavel pr
+           JOIN responsaveis r ON r.id = pr.responsavel_id
+           JOIN pacientes p ON p.id = pr.paciente_id JOIN usuarios u ON u.id = p.usuario_id
+           WHERE r.usuario_id = ? AND pr.consentido_em IS NOT NULL AND pr.revogado_em IS NULL
+             AND u.ativo = 1 ORDER BY u.nome""",
+        (identity["id"],),
+    ).fetchall()
     conn.close()
     return render_template("familia_dashboard_dinamico.html", identidade=identity,
-                           exames_compartilhados=shared_count, notificacoes_nao_lidas=unread_count)
+                           exames_compartilhados=shared_count, notificacoes_nao_lidas=unread_count,
+                           pacientes=patients)
+
+
+@clinical.route("/familia/pacientes/<int:patient_user_id>")
+def family_patient_record(patient_user_id):
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "responsavel":
+        conn.close()
+        abort(403)
+    patient = conn.execute(
+        """SELECT u.id, u.nome, p.data_nascimento, p.historico_clinico_cifrado,
+                  p.prontuario_informacoes_cifradas,
+                  pr.parentesco FROM paciente_responsavel pr
+           JOIN responsaveis r ON r.id = pr.responsavel_id JOIN pacientes p ON p.id = pr.paciente_id
+           JOIN usuarios u ON u.id = p.usuario_id
+           WHERE r.usuario_id = ? AND u.id = ? AND pr.consentido_em IS NOT NULL
+             AND pr.revogado_em IS NULL AND u.ativo = 1""",
+        (identity["id"], patient_user_id),
+    ).fetchone()
+    if not patient:
+        conn.close()
+        abort(403)
+    patient = dict(patient)
+    patient["historico_clinico"] = _decrypt_clinical_text(patient.pop("historico_clinico_cifrado"))
+    patient["prontuario_informacoes"] = _decrypt_clinical_text(patient.pop("prontuario_informacoes_cifradas"))
+    _audit(conn, "paciente.dados_clinicos.visualizados", patient_user_id=patient_user_id)
+    conn.commit()
+    conn.close()
+    return render_template("familia_paciente.html", identidade=identity, paciente=patient)
 
 
 @clinical.route("/profissional")
@@ -326,9 +608,146 @@ def professional_dashboard():
         "WHERE pp.profissional_usuario_id = ? AND pp.ativo = 1",
         (identity["id"],),
     ).fetchone()[0]
+    patients = conn.execute(
+        """SELECT u.id, u.nome, u.email, pp.atribuido_em FROM profissional_paciente pp
+           JOIN usuarios u ON u.id = pp.paciente_usuario_id
+           WHERE pp.profissional_usuario_id = ? AND pp.ativo = 1 ORDER BY u.nome""",
+        (identity["id"],),
+    ).fetchall()
     conn.close()
     return render_template("profissional_dashboard_dinamico.html", identidade=identity,
-                           pacientes_count=patients_count, exames_count=exams_count)
+                           pacientes_count=patients_count, exames_count=exams_count, pacientes=patients)
+
+
+@clinical.route("/profissional/cadastros", methods=["POST"])
+def professional_create_account():
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "profissional":
+        conn.close()
+        abort(403)
+    account_type = request.form.get("tipo_conta", "")
+    name = request.form.get("nome", "").strip()
+    username = request.form.get("username", "").strip().lower()
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("senha", "")
+    if account_type not in {"paciente", "responsavel"} or not all((name, username, email, password)):
+        conn.close()
+        flash("Preencha todos os campos obrigatórios e selecione um perfil válido.")
+        return redirect(url_for("clinical.professional_dashboard"))
+    if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username) or len(password) < 8:
+        conn.close()
+        flash("Confira o nome de usuário e use uma senha inicial com pelo menos 8 caracteres.")
+        return redirect(url_for("clinical.professional_dashboard"))
+    birth_date = request.form.get("data_nascimento", "").strip() or None
+    if account_type == "paciente" and birth_date:
+        try:
+            date.fromisoformat(birth_date)
+        except ValueError:
+            conn.close()
+            flash("Informe uma data de nascimento válida.")
+            return redirect(url_for("clinical.professional_dashboard"))
+    try:
+        cursor = conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta, telefone) VALUES (?, ?, ?, ?, ?, ?)",
+            (name, username, email, generate_password_hash(password), account_type,
+             request.form.get("telefone", "").strip() or None),
+        )
+        user_id = cursor.lastrowid
+        if account_type == "paciente":
+            patient = conn.execute(
+                "INSERT INTO pacientes (usuario_id, data_nascimento) VALUES (?, ?) RETURNING id",
+                (user_id, birth_date),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id) VALUES (?, ?)",
+                (identity["id"], user_id),
+            )
+        else:
+            conn.execute("INSERT INTO responsaveis (usuario_id) VALUES (?)", (user_id,))
+            patient = None
+        _audit(conn, "usuario.criado_por_profissional", patient_user_id=user_id if account_type == "paciente" else None,
+               details={"usuario_id": user_id, "tipo_conta": account_type})
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        conn.close()
+        flash("E-mail ou nome de usuário já cadastrado.")
+        return redirect(url_for("clinical.professional_dashboard"))
+    conn.close()
+    flash("Conta criada. O acesso familiar exige autorização do paciente.")
+    return redirect(url_for("clinical.professional_dashboard"))
+
+
+@clinical.route("/profissional/pacientes/<int:patient_user_id>")
+def professional_patient_record(patient_user_id):
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] not in {"profissional", "admin"}:
+        conn.close()
+        abort(403)
+    patient = conn.execute(
+        """SELECT u.id, u.nome, p.data_nascimento, p.historico_clinico_cifrado,
+                  p.prontuario_informacoes_cifradas
+           FROM usuarios u JOIN pacientes p ON p.usuario_id = u.id
+           WHERE u.id = ? AND u.ativo = 1""",
+        (patient_user_id,),
+    ).fetchone()
+    if not patient:
+        conn.close()
+        abort(404)
+    patient = dict(patient)
+    patient["historico_clinico"] = _decrypt_clinical_text(patient.pop("historico_clinico_cifrado"))
+    patient["prontuario_informacoes"] = _decrypt_clinical_text(patient.pop("prontuario_informacoes_cifradas"))
+    if identity["role"] == "profissional":
+        assigned = conn.execute(
+            "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? "
+            "AND paciente_usuario_id = ? AND ativo = 1",
+            (identity["id"], patient_user_id),
+        ).fetchone()
+        if not assigned:
+            conn.close()
+            abort(403)
+    _audit(conn, "paciente.dados_clinicos.visualizados", patient_user_id=patient_user_id)
+    conn.commit()
+    conn.close()
+    return render_template("profissional_paciente_clinico.html", identidade=identity, paciente=patient)
+
+
+@clinical.route("/profissional/pacientes/<int:patient_user_id>/historico", methods=["POST"])
+def professional_update_patient_record(patient_user_id):
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] != "profissional":
+        conn.close()
+        abort(403)
+    assigned = conn.execute(
+        "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? "
+        "AND paciente_usuario_id = ? AND ativo = 1",
+        (identity["id"], patient_user_id),
+    ).fetchone()
+    patient = conn.execute(
+        "SELECT id FROM pacientes WHERE usuario_id = ?",
+        (patient_user_id,),
+    ).fetchone()
+    if not assigned or not patient:
+        conn.close()
+        abort(403)
+    history = request.form.get("historico_clinico", "").strip()
+    record_info = request.form.get("prontuario_informacoes", "").strip()
+    if len(history) > 8000 or len(record_info) > 4000:
+        conn.close()
+        flash("As informações excedem o limite permitido.")
+        return redirect(url_for("clinical.professional_patient_record", patient_user_id=patient_user_id))
+    conn.execute(
+        "UPDATE pacientes SET historico_clinico_cifrado = ?, prontuario_informacoes_cifradas = ? WHERE id = ?",
+        (_encrypt_clinical_text(history), _encrypt_clinical_text(record_info), patient["id"]),
+    )
+    _audit(conn, "paciente.dados_clinicos_atualizados_por_profissional", patient_user_id=patient_user_id)
+    conn.commit()
+    conn.close()
+    flash("Dados clínicos atualizados.")
+    return redirect(url_for("clinical.professional_patient_record", patient_user_id=patient_user_id))
 
 
 @clinical.route("/exames", methods=["GET", "POST"])
@@ -547,11 +966,12 @@ def exam_download(exam_id):
     except InvalidToken:
         current_app.logger.exception("Não foi possível descriptografar exame %s", exam_id)
         abort(500)
+    content, download_name = _downloadable_pdf(content, exam["mime_type"], exam["nome_arquivo"])
     response = send_file(
         io.BytesIO(content),
-        mimetype=exam["mime_type"],
+        mimetype="application/pdf",
         as_attachment=True,
-        download_name=exam["nome_arquivo"],
+        download_name=download_name,
         conditional=False,
     )
     response.headers["Cache-Control"] = "private, no-store"
@@ -570,6 +990,10 @@ def share_exam(exam_id):
     if identity["role"] != "paciente" or exam["paciente_usuario_id"] != identity["id"]:
         conn.close()
         abort(403)
+    if not _has_current_tcle(conn, identity["id"]):
+        conn.close()
+        flash("Assine o TCLE vigente antes de compartilhar exames.")
+        return redirect(url_for("clinical.sign_tcle"))
     target_name = request.form.get("responsavel", "").strip().lower()
     target = conn.execute(
         "SELECT id, nome, email FROM usuarios WHERE (username = ? OR email = ?) "
@@ -586,6 +1010,14 @@ def share_exam(exam_id):
         conn.close()
         flash("Selecione a permissão de visualização para compartilhar o exame.")
         return redirect(url_for("clinical.exam_detail", exam_id=exam_id))
+    patient = Paciente(identity["id"], identity["nome"], identity["email"], "")
+    patient.tcle = TCLE(versao="1.0", status="assinado")
+    responsible = Responsavel(target["id"], target["nome"], target["email"], "")
+    domain_exam = Exame(id=exam_id, tipo=exam["tipo"])
+    permission_level = "visualizar_baixar" if can_download else "visualizar"
+    permission = patient.compartilhar_acesso_com_familiar(responsible, permission_level, domain_exam)
+    can_view = permission.permite("visualizar")
+    can_download = permission.permite("baixar")
     conn.execute(
         """INSERT INTO compartilhamentos
             (exame_id, paciente_usuario_id, responsavel_usuario_id, pode_visualizar, pode_baixar, consentido_em, revogado_em)
@@ -652,14 +1084,67 @@ def attach_report(exam_id):
         conn.close()
         flash("O laudo não pode ficar vazio.")
         return redirect(url_for("clinical.exam_detail", exam_id=exam_id))
-    conn.execute("UPDATE exames SET laudo = ?, laudo_profissional_id = ? WHERE id = ?", (report[:12000], identity["id"], exam_id))
+    report = report[:12000]
+    domain_exam = Exame(id=exam_id, tipo=exam["tipo"])
+    domain_report = Laudo(conteudo=report, medico_responsavel=identity["nome"])
+    try:
+        domain_report.anexar_ao_exame(domain_exam)
+    except ValueError:
+        conn.close()
+        flash("O laudo não pode ficar vazio.")
+        return redirect(url_for("clinical.exam_detail", exam_id=exam_id))
+    conn.execute("UPDATE exames SET laudo = ?, laudo_profissional_id = ? WHERE id = ?", (report, identity["id"], exam_id))
+    conn.execute(
+          """INSERT INTO laudos (exame_id, conteudo, data_emissao, medico_responsavel_id)
+              VALUES (?, ?, ?, ?) ON CONFLICT(exame_id) DO UPDATE SET
+              conteudo = excluded.conteudo, data_emissao = excluded.data_emissao,
+              medico_responsavel_id = excluded.medico_responsavel_id""",
+          (exam_id, domain_report.conteudo, domain_report.data_emissao.strftime("%Y-%m-%d %H:%M:%S"), identity["id"]),
+    )
     _audit(conn, "laudo.anexado", patient_user_id=exam["paciente_usuario_id"], exam_id=exam_id)
+    notice_message = "Um profissional adicionou um laudo a um exame compartilhado com você."
     _notify(conn, exam["paciente_usuario_id"], "laudo_disponivel", "Um profissional adicionou um laudo a um exame.", exam_id)
     patient_email = conn.execute("SELECT email FROM usuarios WHERE id = ?", (exam["paciente_usuario_id"],)).fetchone()[0]
+    family_recipients = conn.execute(
+        """SELECT u.id, u.email FROM compartilhamentos c JOIN usuarios u ON u.id = c.responsavel_usuario_id
+           WHERE c.exame_id = ? AND c.pode_visualizar = 1 AND c.revogado_em IS NULL AND u.ativo = 1""",
+        (exam_id,),
+    ).fetchall()
+    for recipient in family_recipients:
+        _notify(conn, recipient["id"], "laudo_disponivel", notice_message, exam_id)
     conn.commit()
     conn.close()
     _send_notice_safely(patient_email, "Laudo disponível", "Um profissional adicionou um laudo a um exame na sua conta CorpusLab.")
+    for recipient in family_recipients:
+        _send_notice_safely(recipient["email"], "Novo laudo disponível", notice_message)
     flash("Laudo anexado e paciente notificado.")
+    return redirect(url_for("clinical.exam_detail", exam_id=exam_id))
+
+
+@clinical.route("/exames/<int:exam_id>/status", methods=["POST"])
+def update_exam_status(exam_id):
+    conn = _connect()
+    identity = _identity(conn)
+    if identity["role"] not in {"profissional", "admin"}:
+        conn.close()
+        abort(403)
+    exam = _get_exam(conn, exam_id)
+    if not exam:
+        conn.close()
+        abort(404)
+    if not _can_access(conn, exam, identity):
+        conn.close()
+        abort(403)
+    status = request.form.get("status", "")
+    if status not in {"disponivel", "em_analise", "concluido"}:
+        conn.close()
+        abort(400)
+    conn.execute("UPDATE exames SET status = ? WHERE id = ?", (status, exam_id))
+    _audit(conn, "exame.status_atualizado", patient_user_id=exam["paciente_usuario_id"],
+           exam_id=exam_id, details={"status": status})
+    conn.commit()
+    conn.close()
+    flash("Status do exame atualizado.")
     return redirect(url_for("clinical.exam_detail", exam_id=exam_id))
 
 
@@ -720,14 +1205,17 @@ def manage_users():
         username = request.form.get("username", "").strip().lower()
         email = request.form.get("email", "").strip().lower()
         senha = request.form.get("senha", "")
-        if not nome or not username or not email or not senha:
+        registration = request.form.get("registro_profissional", "").strip()
+        specialty = request.form.get("especialidade", "").strip()
+        if not all((nome, username, email, senha, registration, specialty)):
             conn.close()
             flash("Preencha todos os campos do profissional.")
             return redirect(url_for("clinical.manage_users"))
         try:
             cursor = conn.execute(
-                "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) VALUES (?, ?, ?, ?, 'profissional')",
-                (nome, username, email, generate_password_hash(senha)),
+                "INSERT INTO usuarios (nome, username, email, senha, tipo_conta, registro_profissional, especialidade) "
+                "VALUES (?, ?, ?, ?, 'profissional', ?, ?)",
+                (nome, username, email, generate_password_hash(senha), registration, specialty),
             )
             _audit(conn, "usuario.profissional_criado", details={"usuario_id": cursor.lastrowid})
             conn.commit()
@@ -737,7 +1225,10 @@ def manage_users():
             flash("E-mail ou usuário já cadastrado.")
         conn.close()
         return redirect(url_for("clinical.manage_users"))
-    users = conn.execute("SELECT id, nome, username, email, tipo_conta, ativo FROM usuarios ORDER BY nome").fetchall()
+    users = conn.execute(
+        "SELECT id, nome, username, email, tipo_conta, ativo, registro_profissional, especialidade "
+        "FROM usuarios ORDER BY nome"
+    ).fetchall()
     patients = conn.execute(
         "SELECT u.id, u.nome FROM usuarios u JOIN pacientes p ON p.usuario_id = u.id WHERE u.ativo = 1 ORDER BY u.nome"
     ).fetchall()
@@ -834,9 +1325,20 @@ def access_report():
     if action_filter:
         conditions.append("a.acao = ?")
         parameters.append(action_filter)
+    start_date = request.args.get("inicio", "").strip()
+    end_date = request.args.get("fim", "").strip()
+    for value, operator in ((start_date, ">="), (end_date, "<=")):
+        if value:
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                conn.close()
+                abort(400)
+            conditions.append(f"date(a.criado_em) {operator} date(?)")
+            parameters.append(value)
     _audit(conn, "relatorio.acessos.consultado")
     sql = """SELECT a.id, a.criado_em, a.acao, ator.nome AS ator_nome,
-                    paciente.nome AS paciente_nome, a.exame_id, a.ip, a.detalhes
+                    paciente.nome AS paciente_nome, a.exame_id, a.ip, a.risco, a.detalhes
              FROM auditoria a
              LEFT JOIN usuarios ator ON ator.id = a.ator_id
              LEFT JOIN usuarios paciente ON paciente.id = a.paciente_usuario_id"""
@@ -847,13 +1349,54 @@ def access_report():
     if request.args.get("formato") == "csv":
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(("id", "data_hora", "acao", "ator", "paciente", "exame_id", "ip", "detalhes"))
+        writer.writerow(("id", "data_hora", "acao", "ator", "paciente", "exame_id", "ip", "risco", "detalhes"))
         writer.writerows(tuple(row) for row in rows)
         conn.commit()
         conn.close()
         response = make_response(output.getvalue())
         response.headers["Content-Type"] = "text/csv; charset=utf-8"
         response.headers["Content-Disposition"] = "attachment; filename=relatorio-acessos.csv"
+        return response
+    if request.args.get("formato") == "pdf":
+        output = io.BytesIO()
+        document = SimpleDocTemplate(
+            output, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
+            topMargin=12 * mm, bottomMargin=12 * mm,
+        )
+        styles = getSampleStyleSheet()
+        body = styles["BodyText"]
+        body.fontSize = 7
+        body.leading = 9
+        cells = [["ID", "Data e hora", "Ação", "Ator", "Paciente", "Exame", "IP", "Risco", "Detalhes"]]
+        for row in rows:
+            cells.append([
+                Paragraph(escape(str(value if value is not None else "-")), body)
+                for value in tuple(row)
+            ])
+        widths_mm = (8, 27, 35, 32, 32, 14, 28, 15, 60)
+        table = Table(cells, repeatRows=1, colWidths=[width * mm for width in widths_mm])
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#155b8f")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#ccd5dc")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f8")]),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        document.build([
+            Paragraph("Relatório de auditoria de acessos", styles["Title"]),
+            Spacer(1, 5 * mm),
+            table,
+        ])
+        conn.commit()
+        conn.close()
+        response = make_response(output.getvalue())
+        response.headers["Content-Type"] = "application/pdf"
+        response.headers["Content-Disposition"] = "attachment; filename=relatorio-acessos.pdf"
         return response
     shares = conn.execute(
         """SELECT c.id, c.consentido_em, c.revogado_em, c.pode_visualizar, c.pode_baixar,

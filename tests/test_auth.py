@@ -4,12 +4,28 @@ import sqlite3
 import tempfile
 import unittest
 import base64
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 import pyotp
+from PIL import Image
 from cryptography.fernet import Fernet
 from Corpus_lab.app import create_app
 from Corpus_lab.database.database import get_connection
+from Corpus_lab.database.models import (
+    Administrador,
+    Autenticacao2FA,
+    Exame,
+    Laudo,
+    LoginAcesso,
+    Notificacao,
+    Paciente,
+    ProfissionalSaude,
+    Responsavel,
+    SistemaHospitalar,
+    TCLE,
+    Usuario,
+)
 from werkzeug.security import generate_password_hash
 
 
@@ -24,6 +40,7 @@ class AuthFlowTestCase(unittest.TestCase):
                 "DATABASE": self.db_path,
                 "FILE_ENCRYPTION_KEY": Fernet.generate_key().decode(),
                 "HOSPITAL_SYNC_TOKEN": "token-hospital-teste",
+                "EMAIL_VERIFICATION_REQUIRED": False,
             }
         )
         self.client = self.app.test_client()
@@ -75,6 +92,58 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertIn(b"Ol\xc3\xa1, Ana!", response.data)
         self.assertNotIn(b"Jo\xc3\xa3o Silva", response.data)
 
+    def test_registration_requires_valid_email_and_mailbox_confirmation(self):
+        sent_messages = []
+        pending_db = os.path.join(self.temp_dir.name, "email-verification.db")
+        pending_app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "email-verification-test",
+            "DATABASE": pending_db,
+            "EMAIL_VERIFICATION_REQUIRED": True,
+            "EMAIL_SENDER": lambda destination, message: sent_messages.append((destination, message)),
+        })
+        client = pending_app.test_client()
+        invalid = client.post(
+            "/cadastro",
+            data={"nome": "Ana", "username": "ana", "email": "nao-e-email", "senha": "Senha-teste-123"},
+        )
+        self.assertEqual(invalid.status_code, 302)
+        conn = get_connection(pending_app)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0], 0)
+        conn.close()
+
+        response = client.post(
+            "/cadastro",
+            data={"nome": "Ana", "username": "ana", "email": "Ana@Example.com", "senha": "Senha-teste-123"},
+        )
+        self.assertIn("/verificar-email", response.location)
+        confirmation_page = client.get(response.location)
+        self.assertEqual(confirmation_page.status_code, 200)
+        self.assertIn(b"ana@example.com", confirmation_page.data)
+        self.assertEqual(sent_messages[0][0], "ana@example.com")
+        conn = get_connection(pending_app)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM verificacoes_email").fetchone()[0], 1)
+        conn.close()
+
+        code = re.search(r"(\d{6})", sent_messages[0][1]).group(1)
+        wrong_code = "000000" if code != "000000" else "999999"
+        client.post("/verificar-email", data={"email": "ana@example.com", "codigo": wrong_code})
+        conn = get_connection(pending_app)
+        attempts = conn.execute("SELECT tentativas FROM verificacoes_email").fetchone()[0]
+        conn.close()
+        self.assertEqual(attempts, 1)
+
+        response = client.post("/verificar-email", data={"email": "ana@example.com", "codigo": code})
+        self.assertIn("/login", response.location)
+        conn = get_connection(pending_app)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM usuarios WHERE email = 'ana@example.com'").fetchone()[0], 1)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM verificacoes_email").fetchone()[0], 0)
+        conn.close()
+        self.assertIn("/dashboard", client.post(
+            "/login", data={"username": "ana", "senha": "Senha-teste-123"}
+        ).location)
+
     def test_public_signup_cannot_claim_admin_email(self):
         response = self.client.post(
             "/cadastro",
@@ -117,6 +186,7 @@ class AuthFlowTestCase(unittest.TestCase):
             {
                 "SECRET_KEY": "csrf-test-secret",
                 "DATABASE": os.path.join(self.temp_dir.name, "csrf.db"),
+                "EMAIL_VERIFICATION_REQUIRED": False,
             }
         )
         client = csrf_app.test_client()
@@ -175,9 +245,19 @@ class AuthFlowTestCase(unittest.TestCase):
         conn = get_connection(migrated_app)
         username = conn.execute("SELECT username FROM usuarios WHERE email = ?", ("ana@email.com",)).fetchone()[0]
         patient_count = conn.execute("SELECT COUNT(*) FROM pacientes").fetchone()[0]
+        user_columns = {row[1] for row in conn.execute("PRAGMA table_info(usuarios)")}
+        patient_columns = {row[1] for row in conn.execute("PRAGMA table_info(pacientes)")}
+        exam_columns = {row[1] for row in conn.execute("PRAGMA table_info(exames)")}
+        audit_columns = {row[1] for row in conn.execute("PRAGMA table_info(auditoria)")}
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         conn.close()
         self.assertEqual(username, "ana")
         self.assertEqual(patient_count, 1)
+        self.assertTrue({"registro_profissional", "especialidade", "two_factor_method"} <= user_columns)
+        self.assertTrue({"historico_clinico_cifrado", "prontuario_informacoes_cifradas"} <= patient_columns)
+        self.assertIn("status", exam_columns)
+        self.assertIn("risco", audit_columns)
+        self.assertTrue({"tcles", "laudos", "codigos_2fa"} <= tables)
 
     def test_totp_is_required_after_password_when_enabled(self):
         self.client.post(
@@ -265,6 +345,36 @@ class AuthFlowTestCase(unittest.TestCase):
         )
         self.assertIn(b"Aguarde 15 minutos", response.data)
 
+    def test_login_lock_is_account_wide_and_notifies_user(self):
+        sent_messages = []
+        self.app.config["EMAIL_SENDER"] = lambda destination, message: sent_messages.append((destination, message))
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        for attempt in range(5):
+            self.client.post(
+                "/login",
+                data={"username": "ana", "senha": "senha-errada"},
+                environ_base={"REMOTE_ADDR": f"192.0.2.{attempt + 1}"},
+            )
+        response = self.client.post(
+            "/login",
+            data={"username": "ana", "senha": "Senha-teste-123"},
+            environ_base={"REMOTE_ADDR": "198.51.100.20"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"conta est\xc3\xa1 bloqueada", response.data)
+        self.assertEqual(sent_messages[0][0], "ana@email.com")
+        conn = get_connection(self.app)
+        lock_notice = conn.execute(
+            "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = "
+            "(SELECT id FROM usuarios WHERE username = 'ana') AND tipo = 'conta_bloqueada'"
+        ).fetchone()[0]
+        locked_until = conn.execute(
+            "SELECT bloqueado_ate FROM usuarios WHERE username = 'ana'"
+        ).fetchone()[0]
+        conn.close()
+        self.assertEqual(lock_notice, 1)
+        self.assertIsNotNone(locked_until)
+
     def test_uploaded_exam_is_encrypted_and_patient_can_view_and_download(self):
         self.criar_conta("Ana", "ana", "ana@email.com")
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
@@ -293,6 +403,72 @@ class AuthFlowTestCase(unittest.TestCase):
         conn.close()
         self.assertEqual(event_count, 2)
 
+    def test_image_exam_download_is_converted_to_pdf(self):
+        self.criar_conta("Bia", "bia", "bia@email.com", tipo_conta="responsavel")
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        image = BytesIO()
+        Image.new("RGB", (24, 16), color="white").save(image, format="PNG")
+        image.seek(0)
+        response = self.client.post(
+            "/exames",
+            data={
+                "tipo": "Radiografia",
+                "data_exame": "2026-10-08",
+                "arquivo": (image, "radiografia.png"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 302)
+        conn = get_connection(self.app)
+        exam_id = conn.execute("SELECT id FROM exames").fetchone()[0]
+        conn.close()
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
+        self.assertEqual(self.client.get(f"/exames/{exam_id}/download").status_code, 403)
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.client.post("/tcle", data={"consentimento": "on", "assinatura_digital": "Ana"})
+        self.client.post(
+            f"/exames/{exam_id}/compartilhar",
+            data={"responsavel": "bia", "pode_visualizar": "on", "pode_baixar": "on"},
+        )
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
+        downloaded = self.client.get(f"/exames/{exam_id}/download")
+        self.assertEqual(downloaded.mimetype, "application/pdf")
+        self.assertTrue(downloaded.data.startswith(b"%PDF-"))
+        self.assertIn("radiografia.pdf", downloaded.headers["Content-Disposition"])
+
+    def test_five_denied_exam_accesses_notify_patient(self):
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        conn.close()
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.enviar_exame()
+        conn = get_connection(self.app)
+        exam_id = conn.execute("SELECT id FROM exames").fetchone()[0]
+        conn.close()
+        self.client.get("/logout")
+        self.criar_conta("Bia", "bia", "bia@email.com", tipo_conta="responsavel")
+        self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
+        for _ in range(5):
+            self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 403)
+        conn = get_connection(self.app)
+        alert_count = conn.execute(
+            "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = ? AND tipo = 'acesso_suspeito'",
+            (patient_id,),
+        ).fetchone()[0]
+        high_risk_count = conn.execute(
+            "SELECT COUNT(*) FROM auditoria WHERE ator_id = ? AND exame_id = ? "
+            "AND acao = 'exame.visualizacao.negado' AND risco = 'alto'",
+            (conn.execute("SELECT id FROM usuarios WHERE username = 'bia'").fetchone()[0], exam_id),
+        ).fetchone()[0]
+        conn.close()
+        self.assertEqual(alert_count, 1)
+        self.assertEqual(high_risk_count, 5)
+
     def test_family_access_requires_patient_consent_and_download_permission(self):
         self.criar_conta("Ana", "ana", "ana@email.com")
         conn = get_connection(self.app)
@@ -310,6 +486,14 @@ class AuthFlowTestCase(unittest.TestCase):
         self.client.get("/logout")
 
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.assertEqual(self.client.get("/perfil").status_code, 200)
+        self.assertEqual(self.client.get("/tcle").status_code, 200)
+        response = self.client.post(
+            f"/exames/{exam_id}/compartilhar",
+            data={"responsavel": "bia", "pode_visualizar": "on"},
+        )
+        self.assertIn("/tcle", response.location)
+        self.client.post("/tcle", data={"consentimento": "on", "assinatura_digital": "Ana"})
         response = self.client.post(
             f"/exames/{exam_id}/compartilhar",
             data={"responsavel": "bia", "pode_visualizar": "on"},
@@ -392,19 +576,27 @@ class AuthFlowTestCase(unittest.TestCase):
         self.client.post("/login", data={"username": "admin", "senha": "Senha-admin-123"})
         response = self.client.post(
             "/admin/usuarios",
-            data={"nome": "Dra. Lia", "username": "lia.med", "email": "lia@hospital.test", "senha": "Senha-med-123"},
+            data={"nome": "Dra. Lia", "username": "lia.med", "email": "lia@hospital.test", "senha": "Senha-med-123", "registro_profissional": "CRM-123", "especialidade": "Clínica médica"},
         )
         self.assertEqual(response.status_code, 302)
         response = self.client.get("/admin/relatorios/acessos?formato=csv")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"login.senha_validada", response.data)
+        report_page = self.client.get("/admin/relatorios/acessos?inicio=2020-01-01&fim=2026-12-31")
+        self.assertIn(b"formato=pdf&amp;inicio=2020-01-01&amp;fim=2026-12-31", report_page.data)
+        pdf = self.client.get("/admin/relatorios/acessos?formato=pdf&inicio=2020-01-01")
+        self.assertEqual(pdf.mimetype, "application/pdf")
+        self.assertTrue(pdf.data.startswith(b"%PDF-"))
         conn = get_connection(self.app)
-        role = conn.execute("SELECT tipo_conta FROM usuarios WHERE username = 'lia.med'").fetchone()[0]
+        role = conn.execute("SELECT tipo_conta, registro_profissional, especialidade FROM usuarios WHERE username = 'lia.med'").fetchone()
         conn.close()
-        self.assertEqual(role, "profissional")
+        self.assertEqual(tuple(role), ("profissional", "CRM-123", "Clínica médica"))
 
     def test_professional_can_upload_exam_and_attach_report(self):
+        sent_messages = []
+        self.app.config["EMAIL_SENDER"] = lambda destination, message: sent_messages.append((destination, message))
         self.criar_conta("Ana", "ana", "ana@email.com")
+        self.criar_conta("Bia", "bia", "bia@email.com", tipo_conta="responsavel")
         conn = get_connection(self.app)
         patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
         conn.execute(
@@ -417,7 +609,7 @@ class AuthFlowTestCase(unittest.TestCase):
         self.client.post("/login", data={"username": "admin", "senha": "Senha-admin-123"})
         self.client.post(
             "/admin/usuarios",
-            data={"nome": "Dra. Lia", "username": "lia.med", "email": "lia@hospital.test", "senha": "Senha-med-123"},
+            data={"nome": "Dra. Lia", "username": "lia.med", "email": "lia@hospital.test", "senha": "Senha-med-123", "registro_profissional": "CRM-456", "especialidade": "Radiologia"},
         )
         conn = get_connection(self.app)
         professional_id = conn.execute("SELECT id FROM usuarios WHERE username = 'lia.med'").fetchone()[0]
@@ -443,8 +635,41 @@ class AuthFlowTestCase(unittest.TestCase):
         exam_id = conn.execute("SELECT id FROM exames").fetchone()[0]
         conn.close()
 
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.client.post("/tcle", data={"consentimento": "on", "assinatura_digital": "Ana"})
+        self.client.post(
+            f"/exames/{exam_id}/compartilhar",
+            data={"responsavel": "bia", "pode_visualizar": "on"},
+        )
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "lia.med", "senha": "Senha-med-123"})
         response = self.client.post(f"/exames/{exam_id}/laudo", data={"laudo": "Laudo técnico de teste."})
         self.assertEqual(response.status_code, 302)
+        response = self.client.post(f"/exames/{exam_id}/status", data={"status": "concluido"})
+        self.assertEqual(response.status_code, 302)
+        conn = get_connection(self.app)
+        exam = conn.execute("SELECT status FROM exames WHERE id = ?", (exam_id,)).fetchone()
+        report = conn.execute("SELECT conteudo, medico_responsavel_id, data_emissao FROM laudos WHERE exame_id = ?", (exam_id,)).fetchone()
+        conn.close()
+        self.assertEqual(exam[0], "concluido")
+        self.assertEqual(report[0], "Laudo técnico de teste.")
+        self.assertEqual(report[1], professional_id)
+        self.assertTrue(report[2])
+        conn = get_connection(self.app)
+        patient_notice = conn.execute(
+            "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = ? AND exame_id = ? AND tipo = 'laudo_disponivel'",
+            (patient_id, exam_id),
+        ).fetchone()[0]
+        family_id = conn.execute("SELECT id FROM usuarios WHERE username = 'bia'").fetchone()[0]
+        family_notice = conn.execute(
+            "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = ? AND exame_id = ? AND tipo = 'laudo_disponivel'",
+            (family_id, exam_id),
+        ).fetchone()[0]
+        conn.close()
+        self.assertEqual(patient_notice, 1)
+        self.assertEqual(family_notice, 1)
+        self.assertIn("bia@email.com", [destination for destination, _ in sent_messages])
         self.client.get("/logout")
         response = self.client.post(
             "/login",
@@ -454,6 +679,219 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertIn(b"Painel do paciente", response.data)
         response = self.client.get(f"/exames/{exam_id}")
         self.assertIn(b"Laudo t\xc3\xa9cnico de teste", response.data)
+
+    def test_patient_profile_tcle_and_family_access_require_consent(self):
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        self.criar_conta("Bia", "bia", "bia@email.com", tipo_conta="responsavel")
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        conn.close()
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        response = self.client.post(
+            "/perfil",
+            data={"data_nascimento": "1990-04-03", "historico_clinico": "Alergia registrada", "prontuario_informacoes": "Prontuário de teste"},
+        )
+        self.assertEqual(response.status_code, 302)
+        response = self.client.get("/perfil")
+        self.assertIn("Alergia registrada".encode(), response.data)
+        self.assertIn("Prontuário de teste".encode(), response.data)
+        response = self.client.post(
+            "/tcle", data={"consentimento": "on", "assinatura_digital": "Ana"}
+        )
+        self.assertEqual(response.status_code, 302)
+        response = self.client.post("/perfil/acessos-familiares", data={"responsavel": "bia"})
+        self.assertEqual(response.status_code, 302)
+
+        conn = get_connection(self.app)
+        profile = conn.execute(
+            "SELECT historico_clinico_cifrado, prontuario_informacoes_cifradas FROM pacientes WHERE usuario_id = ?", (patient_id,)
+        ).fetchone()
+        tcle = conn.execute("SELECT assinatura_digital, status FROM tcles WHERE paciente_usuario_id = ?", (patient_id,)).fetchone()
+        link = conn.execute("SELECT responsavel_id, consentido_em FROM paciente_responsavel WHERE paciente_id = (SELECT id FROM pacientes WHERE usuario_id = ?)", (patient_id,)).fetchone()
+        conn.close()
+        self.assertNotIn(b"Alergia registrada", profile[0])
+        self.assertNotIn("Prontuário de teste".encode(), profile[1])
+        self.assertEqual(tuple(tcle), ("Ana", "assinado"))
+        self.assertTrue(link[1])
+
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
+        response = self.client.get(f"/familia/pacientes/{patient_id}")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Alergia registrada".encode(), response.data)
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.client.post(f"/perfil/acessos-familiares/{link[0]}/revogar")
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
+        self.assertEqual(self.client.get(f"/familia/pacientes/{patient_id}").status_code, 403)
+
+    def test_professional_can_create_patient_and_responsible(self):
+        conn = get_connection(self.app)
+        conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) VALUES (?, ?, ?, ?, 'profissional')",
+            ("Profissional", "prof", "prof@email.com", generate_password_hash("Senha-prof-123")),
+        )
+        conn.commit()
+        professional_id = conn.execute("SELECT id FROM usuarios WHERE username = 'prof'").fetchone()[0]
+        conn.close()
+        self.client.post("/login", data={"username": "prof", "senha": "Senha-prof-123"})
+        response = self.client.post(
+            "/profissional/cadastros",
+            data={"tipo_conta": "paciente", "nome": "Paciente", "username": "paciente", "email": "paciente@email.com", "senha": "Senha-paciente-123"},
+        )
+        self.assertEqual(response.status_code, 302)
+        response = self.client.post(
+            "/profissional/cadastros",
+            data={"tipo_conta": "responsavel", "nome": "Responsável", "username": "responsavel", "email": "responsavel@email.com", "senha": "Senha-responsavel-123"},
+        )
+        self.assertEqual(response.status_code, 302)
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'paciente'").fetchone()[0]
+        assigned = conn.execute(
+            "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? AND paciente_usuario_id = ? AND ativo = 1",
+            (professional_id, patient_id),
+        ).fetchone()
+        responsible = conn.execute("SELECT 1 FROM responsaveis r JOIN usuarios u ON u.id = r.usuario_id WHERE u.username = 'responsavel'").fetchone()
+        conn.close()
+        self.assertTrue(assigned)
+        self.assertTrue(responsible)
+        response = self.client.post(
+            f"/profissional/pacientes/{patient_id}/historico",
+            data={"historico_clinico": "Avaliação revisada", "prontuario_informacoes": "Plano atualizado"},
+        )
+        self.assertEqual(response.status_code, 302)
+        response = self.client.get(f"/profissional/pacientes/{patient_id}")
+        self.assertIn("Avaliação revisada".encode(), response.data)
+        conn = get_connection(self.app)
+        clinical_data = conn.execute(
+            "SELECT historico_clinico_cifrado, prontuario_informacoes_cifradas FROM pacientes WHERE usuario_id = ?",
+            (patient_id,),
+        ).fetchone()
+        family_link = conn.execute(
+            "SELECT 1 FROM paciente_responsavel WHERE paciente_id = (SELECT id FROM pacientes WHERE usuario_id = ?)",
+            (patient_id,),
+        ).fetchone()
+        conn.close()
+        self.assertNotIn("Avaliação revisada".encode(), clinical_data[0])
+        self.assertFalse(family_link)
+
+    def test_email_2fa_code_is_required_at_login(self):
+        sent_messages = []
+        sent_sms = []
+        self.app.config["EMAIL_SENDER"] = lambda destination, message: sent_messages.append((destination, message))
+        self.app.config["SMS_SENDER"] = lambda destination, message: sent_sms.append((destination, message))
+        self.criar_conta("Ana", "ana", "ana@email.com", telefone="+5511999999999")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        response = self.client.post("/seguranca/2fa", data={"metodo": "email", "acao": "enviar"})
+        self.assertEqual(response.status_code, 302)
+        code = re.search(r"(\d{6})", sent_messages[-1][1]).group(1)
+        response = self.client.post(
+            "/seguranca/2fa", data={"metodo": "email", "acao": "verificar", "codigo": code}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.client.get("/logout")
+        response = self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.assertIn("/verificar-2fa", response.location)
+        login_code = re.search(r"(\d{6})", sent_messages[-1][1]).group(1)
+        response = self.client.post("/verificar-2fa", data={"codigo": login_code})
+        self.assertIn("/dashboard", response.location)
+        response = self.client.post("/seguranca/2fa", data={"metodo": "sms", "acao": "enviar"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(sent_sms[-1][0], "+5511999999999")
+        sms_setup_code = re.search(r"(\d{6})", sent_sms[-1][1]).group(1)
+        response = self.client.post(
+            "/seguranca/2fa", data={"metodo": "sms", "acao": "verificar", "codigo": sms_setup_code}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.client.get("/logout")
+        response = self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        self.assertIn("/verificar-2fa", response.location)
+        sms_login_code = re.search(r"(\d{6})", sent_sms[-1][1]).group(1)
+        response = self.client.post("/verificar-2fa", data={"codigo": sms_login_code})
+        self.assertIn("/dashboard", response.location)
+        conn = get_connection(self.app)
+        method = conn.execute("SELECT two_factor_method FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        remaining = conn.execute("SELECT COUNT(*) FROM codigos_2fa").fetchone()[0]
+        conn.close()
+        self.assertEqual(method, "sms")
+        self.assertEqual(remaining, 0)
+
+
+class DomainModelTestCase(unittest.TestCase):
+    def test_classes_and_domain_methods_match_diagram(self):
+        user = Usuario(1, "Ana", "ana@example.test", generate_password_hash("senha-inicial"))
+        self.assertTrue(user.login("senha-inicial"))
+        user.logout()
+        self.assertFalse(user.autenticado)
+        user.recuperar_senha("senha-nova-123")
+        self.assertTrue(user.login("senha-nova-123"))
+
+        access_log = LoginAcesso.registrar(user, "exame.visualizado", "baixo")
+        self.assertEqual(access_log.usuario_id, user.id)
+        self.assertEqual(access_log.acao, "exame.visualizado")
+
+        delivery = []
+        challenge = Autenticacao2FA()
+        challenge.enviar_codigo(user, lambda recipient, code: delivery.append((recipient, code)))
+        self.assertEqual(delivery[0][0], user)
+        self.assertTrue(challenge.validar_codigo(delivery[0][1]))
+        self.assertFalse(challenge.validar_codigo(delivery[0][1]))
+        expired = Autenticacao2FA(codigo="123456", data_validade=datetime.now(timezone.utc) - timedelta(seconds=1))
+        self.assertFalse(expired.validar_codigo("123456"))
+
+        notice = Notificacao(tipo="novo_exame", mensagem="Exame disponível")
+        notice.enviar(user)
+        self.assertIn(notice, user.notificacoes)
+        self.assertEqual(notice.destinatario_id, user.id)
+
+        patient = Paciente(2, "Ana", "ana@example.test", generate_password_hash("senha-paciente"), estado_clinico="Estável")
+        family = Responsavel(3, "Bia", "bia@example.test", generate_password_hash("senha-familiar"))
+        with self.assertRaises(PermissionError):
+            patient.compartilhar_acesso_com_familiar(family, "visualizar")
+        patient.assinar_tcle(TCLE(), "Ana")
+        profile_share = patient.compartilhar_acesso_com_familiar(family, "visualizar")
+        self.assertEqual(family.consultar_historico(patient), "Estável")
+
+        professional = ProfissionalSaude(
+            4, "Dra. Lia", "lia@example.test", generate_password_hash("senha-prof"),
+            registro_profissional="CRM-123", especialidade="Clínica médica",
+        )
+        professional.cadastrar_paciente(patient)
+        professional.cadastrar_responsavel(family)
+        exam = Exame(id=10, tipo="Hemograma")
+        professional.registrar_novo_exame(patient, exam)
+        professional.fazer_upload_exame(exam, b"arquivo de exame")
+        report = Laudo(conteudo="Hemograma sem alterações", medico_responsavel=professional.nome)
+        professional.anexar_laudo_exame(exam, report)
+        professional.atualizar_estado_clinico(patient, "Em acompanhamento", "Prontuário atualizado")
+        exam_share = patient.compartilhar_acesso_com_familiar(family, "visualizar_baixar", exam)
+        self.assertEqual(family.visualizar_exames(patient.visualizar_exames()), [exam])
+        self.assertEqual(family.baixar_exame(exam), b"arquivo de exame")
+        self.assertEqual(exam.laudo, report)
+        report.atualizar_conteudo("Laudo atualizado")
+        self.assertEqual(exam.laudo.conteudo, "Laudo atualizado")
+        self.assertEqual(patient.revogar_acesso_familiar(family, exam), 1)
+        self.assertFalse(exam_share.permite("baixar"))
+        self.assertTrue(profile_share.permite("visualizar"))
+
+        administrator = Administrador(5, "Admin", "admin@example.test", generate_password_hash("senha-admin"))
+        administrator.gerenciar_usuarios_permissoes(user, ativo=False)
+        self.assertFalse(user.ativo)
+        event_time = datetime.now(timezone.utc)
+        report_entry = LoginAcesso(usuario_id=user.id, acao="login", data_hora=event_time)
+        access_report = administrator.gerar_relatorio_acessos(
+            [report_entry], inicio=event_time - timedelta(seconds=1), fim=event_time + timedelta(seconds=1)
+        )
+        self.assertEqual(access_report.registros, [report_entry])
+        self.assertTrue(administrator.gerar_relatorio_pdf(access_report).startswith(b"%PDF-"))
+        self.assertIn(profile_share, administrator.auditar_compartilhamentos([profile_share]))
+
+        hospital = SistemaHospitalar("https://hospital.example.test/api")
+        synced = hospital.sincronizar_exames(lambda endpoint, exams: (endpoint, list(exams)), [exam])
+        self.assertEqual(synced, (hospital.endpoint, [exam]))
+        with self.assertRaises(ValueError):
+            SistemaHospitalar("http://inseguro.test").sincronizar_exames(lambda endpoint, exams: None, [])
 
 
 if __name__ == "__main__":

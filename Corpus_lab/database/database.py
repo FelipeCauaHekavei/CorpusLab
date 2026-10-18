@@ -52,6 +52,9 @@ def init_db(app=None):
         ("tentativas_login", "INTEGER NOT NULL DEFAULT 0"),
         ("bloqueado_ate", "INTEGER"),
         ("ativo", "INTEGER NOT NULL DEFAULT 1"),
+        ("registro_profissional", "TEXT"),
+        ("especialidade", "TEXT"),
+        ("two_factor_method", "TEXT NOT NULL DEFAULT 'totp'"),
     ):
         if nome not in colunas:
             cursor.execute(f"ALTER TABLE usuarios ADD COLUMN {nome} {definicao}")
@@ -75,10 +78,16 @@ def init_db(app=None):
         CREATE TABLE IF NOT EXISTS pacientes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             usuario_id INTEGER NOT NULL UNIQUE REFERENCES usuarios(id) ON DELETE CASCADE,
-            data_nascimento TEXT
+            data_nascimento TEXT,
+            historico_clinico_cifrado BLOB,
+            prontuario_informacoes_cifradas BLOB
         )
         """
     )
+    colunas_pacientes = {linha[1] for linha in cursor.execute("PRAGMA table_info(pacientes)")}
+    for nome in ("historico_clinico_cifrado", "prontuario_informacoes_cifradas"):
+        if nome not in colunas_pacientes:
+            cursor.execute(f"ALTER TABLE pacientes ADD COLUMN {nome} BLOB")
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS responsaveis (
@@ -93,7 +102,26 @@ def init_db(app=None):
             paciente_id INTEGER NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
             responsavel_id INTEGER NOT NULL REFERENCES responsaveis(id) ON DELETE CASCADE,
             parentesco TEXT,
+            consentido_em TEXT,
+            revogado_em TEXT,
             PRIMARY KEY (paciente_id, responsavel_id)
+        )
+        """
+    )
+    colunas_vinculo = {linha[1] for linha in cursor.execute("PRAGMA table_info(paciente_responsavel)")}
+    for nome in ("consentido_em", "revogado_em"):
+        if nome not in colunas_vinculo:
+            cursor.execute(f"ALTER TABLE paciente_responsavel ADD COLUMN {nome} TEXT")
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tcles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            paciente_usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+            versao TEXT NOT NULL,
+            termo TEXT NOT NULL,
+            assinatura_digital TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'assinado',
+            data_assinatura TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
@@ -104,6 +132,37 @@ def init_db(app=None):
             codigo_hash TEXT NOT NULL,
             expira_em INTEGER NOT NULL,
             tentativas INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS codigos_2fa (
+            usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+            codigo_hash TEXT NOT NULL,
+            canal TEXT NOT NULL,
+            expira_em INTEGER NOT NULL,
+            tentativas INTEGER NOT NULL DEFAULT 0,
+            enviado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS verificacoes_email (
+            email TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            nome TEXT NOT NULL,
+            senha_hash TEXT NOT NULL,
+            telefone TEXT,
+            tipo_conta TEXT NOT NULL,
+            data_nascimento TEXT,
+            paciente_id INTEGER,
+            parentesco TEXT,
+            codigo_hash TEXT NOT NULL,
+            expira_em INTEGER NOT NULL,
+            tentativas INTEGER NOT NULL DEFAULT 0,
+            criada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
@@ -123,11 +182,31 @@ def init_db(app=None):
             hash_arquivo TEXT,
             laudo TEXT,
             laudo_profissional_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+            status TEXT NOT NULL DEFAULT 'disponivel',
             prontuario_url TEXT,
             origem TEXT NOT NULL DEFAULT 'local',
             criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """
+    )
+    colunas_exames = {linha[1] for linha in cursor.execute("PRAGMA table_info(exames)")}
+    if "status" not in colunas_exames:
+        cursor.execute("ALTER TABLE exames ADD COLUMN status TEXT NOT NULL DEFAULT 'disponivel'")
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS laudos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exame_id INTEGER NOT NULL UNIQUE REFERENCES exames(id) ON DELETE CASCADE,
+            conteudo TEXT NOT NULL,
+            data_emissao TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            medico_responsavel_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
+        )
+        """
+    )
+    cursor.execute(
+        """INSERT OR IGNORE INTO laudos (exame_id, conteudo, medico_responsavel_id)
+           SELECT id, laudo, laudo_profissional_id FROM exames
+           WHERE laudo IS NOT NULL AND trim(laudo) != ''"""
     )
     cursor.execute(
         """
@@ -165,10 +244,14 @@ def init_db(app=None):
             acao TEXT NOT NULL,
             detalhes TEXT,
             ip TEXT,
+            risco TEXT NOT NULL DEFAULT 'baixo',
             criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
+    colunas_auditoria = {linha[1] for linha in cursor.execute("PRAGMA table_info(auditoria)")}
+    if "risco" not in colunas_auditoria:
+        cursor.execute("ALTER TABLE auditoria ADD COLUMN risco TEXT NOT NULL DEFAULT 'baixo'")
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS notificacoes (
