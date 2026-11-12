@@ -23,7 +23,7 @@ try:
         TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
     )
-    from .database.database import get_connection, init_db, listar_usuarios
+    from .database.database import get_connection, init_db
     from .database.models import Autenticacao2FA, Usuario
     from .clinical import clinical
 except ImportError:
@@ -33,7 +33,7 @@ except ImportError:
         TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
     )
-    from database.database import get_connection, init_db, listar_usuarios
+    from database.database import get_connection, init_db
     from database.models import Autenticacao2FA, Usuario
     from clinical import clinical
 
@@ -163,9 +163,13 @@ def create_app(test_config=None):
     init_db(app)
     if app.config.get("ADMIN_BOOTSTRAP_PASSWORD"):
         conn = get_connection(app)
+        principal = conn.execute(
+            "SELECT email_principal FROM configuracao_admin WHERE id = 1"
+        ).fetchone()
+        admin_email = principal[0] if principal else app.config["ADMIN_EMAIL"]
         administrator = conn.execute(
             "SELECT id FROM usuarios WHERE lower(email) = lower(?)",
-            (app.config["ADMIN_EMAIL"],),
+            (admin_email,),
         ).fetchone()
         if administrator:
             conn.execute("UPDATE usuarios SET tipo_conta = 'admin' WHERE id = ?", (administrator[0],))
@@ -176,7 +180,7 @@ def create_app(test_config=None):
                     (
                         "Administrador",
                         app.config["ADMIN_USERNAME"],
-                        app.config["ADMIN_EMAIL"],
+                        admin_email,
                         generate_password_hash(app.config["ADMIN_BOOTSTRAP_PASSWORD"]),
                     ),
                 )
@@ -294,7 +298,7 @@ def create_app(test_config=None):
             except EmailNotValidError:
                 flash("Informe um endereço de e-mail válido.")
                 return redirect(url_for("cadastro"))
-            if email in {"admin@exemplo.com", app.config["ADMIN_EMAIL"].lower()}:
+            if email == "admin@exemplo.com":
                 flash("Este e-mail é reservado para a administração.")
                 return redirect(url_for("cadastro"))
             if not nome or not email or not senha or not username:
@@ -310,6 +314,13 @@ def create_app(test_config=None):
                     "DELETE FROM verificacoes_email WHERE expira_em <= ? OR tentativas >= 5",
                     (int(time.time()),),
                 )
+                principal = conn.execute(
+                    "SELECT email_principal FROM configuracao_admin WHERE id = 1"
+                ).fetchone()
+                if principal and email == principal[0].lower():
+                    conn.close()
+                    flash("Este e-mail é reservado para a administração.")
+                    return redirect(url_for("cadastro"))
                 existing = conn.execute(
                     "SELECT 1 FROM usuarios WHERE lower(email) = ? OR username = ?",
                     (email, username),
@@ -722,12 +733,35 @@ def create_app(test_config=None):
             flash("Faça login para acessar a área administrativa.")
             return redirect(url_for("login"))
         conn = get_connection(app)
-        usuario = conn.execute("SELECT tipo_conta FROM usuarios WHERE id = ?", (session["user_id"],)).fetchone()
-        conn.close()
+        usuario = conn.execute(
+            "SELECT tipo_conta, email FROM usuarios WHERE id = ?", (session["user_id"],)
+        ).fetchone()
         if not usuario or usuario[0] != "admin":
+            conn.close()
             flash("Você não tem permissão para acessar esta área.")
             return redirect(url_for("dashboard"))
-        return render_template("admin.html", usuarios=listar_usuarios(app))
+        principal = conn.execute(
+            "SELECT email_principal FROM configuracao_admin WHERE id = 1"
+        ).fetchone()
+        primary_email = principal[0] if principal else app.config["ADMIN_EMAIL"]
+        is_primary_admin = usuario[1].casefold() == primary_email.casefold()
+        admin_count = conn.execute(
+            "SELECT COUNT(*) FROM usuarios WHERE tipo_conta = 'admin' AND ativo = 1"
+        ).fetchone()[0]
+        pending_email = None
+        if is_primary_admin:
+            pending = conn.execute(
+                "SELECT email_pendente FROM configuracao_admin WHERE id = 1"
+            ).fetchone()
+            pending_email = pending[0] if pending else None
+        conn.close()
+        return render_template(
+            "admin.html",
+            email_principal=primary_email,
+            is_primary_admin=is_primary_admin,
+            admin_count=admin_count,
+            email_pendente=pending_email,
+        )
 
     @app.route("/logout")
     def logout():

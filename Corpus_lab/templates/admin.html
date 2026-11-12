@@ -1,44 +1,77 @@
-<!DOCTYPE html>
-<html lang="pt-br">
+<!doctype html>
+<html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <title>Admin - Usuários</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CorpusLab | Administração e suporte</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <div class="page-shell">
-        <div class="card">
-            <h1>Usuários cadastrados</h1>
-            <p>Área administrativa para visualizar os dados do banco.</p>
-            <div class="actions">
-                <a class="btn btn-primary" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários e profissionais</a>
-                <a class="btn btn-primary" href="{{ url_for('clinical.access_report') }}">Auditoria e relatórios</a>
-                <a class="btn btn-primary" href="{{ url_for('clinical.exam_list') }}">Exames</a>
-            </div>
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Nome</th>
-                            <th>Email</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for usuario in usuarios %}
-                        <tr>
-                            <td>{{ usuario[0] }}</td>
-                            <td>{{ usuario[1] }}</td>
-                            <td>{{ usuario[2] }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="actions">
-                <a class="btn btn-primary" href="{{ url_for('home') }}">Voltar</a>
+    <main class="content">
+        <p><a href="{{ url_for('dashboard') }}">Voltar ao painel</a> · <a href="{{ url_for('logout') }}">Sair</a></p>
+        <div class="heading">
+            <div>
+                <div class="eyebrow">ADMINISTRAÇÃO · SUPORTE</div>
+                <h1>Administração e suporte</h1>
+                <p>Gerencie contas administrativas sem consultar dados clínicos ou pessoais de pacientes.</p>
             </div>
         </div>
-    </div>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+        {% endwith %}
+
+        <section class="card privacy">
+            <h2>Acesso protegido</h2>
+            <p>Esta área não permite consultar pacientes, prontuários, exames ou relatórios com dados pessoais.</p>
+            <p>Administradores ativos: <strong>{{ admin_count }}</strong></p>
+        </section>
+
+        <section class="card">
+            <h2>E-mail principal</h2>
+            {% if is_primary_admin %}
+                <p>Endereço atual: <strong>{{ email_principal }}</strong></p>
+                <p class="sub">A alteração só será concluída com o código enviado para este endereço.</p>
+                <form method="post" action="{{ url_for('clinical.request_primary_admin_email_change') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="novo_email_principal">Novo e-mail principal</label>
+                    <input id="novo_email_principal" name="email" type="email" autocomplete="email" required>
+                    <button class="btn primary" type="submit">Enviar código de confirmação</button>
+                </form>
+                {% if email_pendente %}
+                    <h3>Confirmar alteração</h3>
+                    <p class="sub">Um código foi enviado ao endereço principal atual. O código expira em 10 minutos.</p>
+                    <form method="post" action="{{ url_for('clinical.confirm_primary_admin_email_change') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <label for="codigo_principal">Código de confirmação</label>
+                        <input id="codigo_principal" name="codigo" inputmode="numeric" autocomplete="one-time-code"
+                               pattern="[0-9]{6}" maxlength="6" required>
+                        <button class="btn outline" type="submit">Confirmar novo e-mail</button>
+                    </form>
+                {% endif %}
+            {% else %}
+                <p>A alteração do e-mail principal é restrita à conta administrativa principal.</p>
+            {% endif %}
+        </section>
+
+        {% if is_primary_admin %}
+            <section class="card">
+                <h2>Adicionar administrador de suporte</h2>
+                <p class="sub">A nova conta terá acesso somente a este painel administrativo.</p>
+                <form method="post" action="{{ url_for('clinical.manage_users') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="nome_admin">Nome</label>
+                    <input id="nome_admin" name="nome" maxlength="100" required>
+                    <label for="username_admin">Usuário</label>
+                    <input id="username_admin" name="username" pattern="[A-Za-z0-9_.-]{3,32}" required>
+                    <label for="email_admin">E-mail</label>
+                    <input id="email_admin" name="email" type="email" autocomplete="email" required>
+                    <label for="senha_admin">Senha inicial (mínimo 12 caracteres)</label>
+                    <input id="senha_admin" name="senha" type="password" minlength="12" autocomplete="new-password" required>
+                    <button class="btn primary" type="submit">Criar administrador</button>
+                </form>
+            </section>
+        {% endif %}
+    </main>
 </body>
 </html>

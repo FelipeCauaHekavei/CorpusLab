@@ -1,25 +1,25 @@
 import base64
-import csv
 import hashlib
 import hmac
 import io
 import json
 import re
+import secrets
 import smtplib
 import sqlite3
+import time
 from datetime import date, datetime, timezone
 from email.message import EmailMessage
 from urllib.parse import urlparse
-from xml.sax.saxutils import escape
 
 from cryptography.fernet import Fernet, InvalidToken
+from email_validator import EmailNotValidError, validate_email
 from flask import (
     Blueprint,
     abort,
     current_app,
     flash,
     jsonify,
-    make_response,
     redirect,
     render_template,
     request,
@@ -27,15 +27,12 @@ from flask import (
     session,
     url_for,
 )
-from werkzeug.security import generate_password_hash
-from werkzeug.utils import secure_filename
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import secure_filename
 
 try:
     from .database.database import get_connection
@@ -54,6 +51,9 @@ except ImportError:
 clinical = Blueprint("clinical", __name__)
 MAX_EXAM_SIZE = 16 * 1024 * 1024
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
+ADMIN_EMAIL_CODE_TTL = 600
+ADMIN_EMAIL_CODE_MAX_ATTEMPTS = 5
+ADMIN_EMAIL_CODE_RESEND_DELAY = 60
 
 
 def _connect():
@@ -76,6 +76,15 @@ def _identity(conn):
         return None
     role = user["tipo_conta"]
     return {"id": user["id"], "nome": user["nome"], "email": user["email"], "telefone": user["telefone"], "role": role}
+
+
+def _is_primary_admin(conn, identity):
+    if not identity or identity["role"] != "admin":
+        return False
+    principal = conn.execute(
+        "SELECT email_principal FROM configuracao_admin WHERE id = 1"
+    ).fetchone()
+    return bool(principal and identity["email"].casefold() == principal["email_principal"].casefold())
 
 
 @clinical.before_request
@@ -243,7 +252,7 @@ def _get_exam(conn, exam_id):
 
 def _can_access(conn, exam, identity, permission="visualizar"):
     if identity["role"] == "admin":
-        return True
+        return False
     if identity["role"] == "profissional":
         assignment = conn.execute(
             "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? "
@@ -595,7 +604,7 @@ def family_patient_record(patient_user_id):
 def professional_dashboard():
     conn = _connect()
     identity = _identity(conn)
-    if identity["role"] not in {"profissional", "admin"}:
+    if identity["role"] != "profissional":
         conn.close()
         abort(403)
     patients_count = conn.execute(
@@ -683,7 +692,7 @@ def professional_create_account():
 def professional_patient_record(patient_user_id):
     conn = _connect()
     identity = _identity(conn)
-    if identity["role"] not in {"profissional", "admin"}:
+    if identity["role"] != "profissional":
         conn.close()
         abort(403)
     patient = conn.execute(
@@ -757,12 +766,15 @@ def exam_list():
     if not identity:
         conn.close()
         return redirect(url_for("login"))
+    if identity["role"] == "admin":
+        conn.close()
+        abort(403)
 
     if request.method == "POST":
-        if identity["role"] not in {"paciente", "profissional", "admin"}:
+        if identity["role"] != "profissional":
             conn.close()
             abort(403)
-        patient_user_id = identity["id"] if identity["role"] == "paciente" else request.form.get("paciente_usuario_id", "")
+        patient_user_id = request.form.get("paciente_usuario_id", "")
         upload = request.files.get("arquivo")
         if not upload:
             conn.close()
@@ -774,18 +786,19 @@ def exam_list():
             exam_type = request.form.get("tipo", "").strip()[:100]
             if not exam_type:
                 raise ValueError("Informe o tipo do exame.")
-            if identity["role"] == "profissional":
-                assigned = conn.execute(
-                    "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? "
-                    "AND paciente_usuario_id = ? AND ativo = 1",
-                    (identity["id"], int(patient_user_id)),
-                ).fetchone()
-                if not assigned:
-                    raise ValueError("Você não tem atribuição ativa para esse paciente.")
+            if not patient_user_id.isdigit():
+                raise ValueError("Selecione um paciente válido.")
+            assigned = conn.execute(
+                "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? "
+                "AND paciente_usuario_id = ? AND ativo = 1",
+                (identity["id"], int(patient_user_id)),
+            ).fetchone()
+            if not assigned:
+                raise ValueError("Você não tem atribuição ativa para esse paciente.")
             exam_id = _save_exam(
                 conn,
                 int(patient_user_id),
-                identity["id"] if identity["role"] in {"profissional", "admin"} else None,
+                identity["id"],
                 exam_type,
                 request.form.get("data_exame", ""),
                 request.form.get("descricao", "").strip()[:2000],
@@ -826,12 +839,6 @@ def exam_list():
         if requested_patient.isdigit():
             conditions.append("p.usuario_id = ?")
             parameters.append(int(requested_patient))
-    else:
-        requested_patient = request.args.get("paciente_usuario_id", "").strip()
-        if requested_patient.isdigit():
-            conditions.append("p.usuario_id = ?")
-            parameters.append(int(requested_patient))
-
     for field, expression in (
         ("tipo", "e.tipo = ?"),
         ("data", "e.data_exame = ?"),
@@ -847,11 +854,7 @@ def exam_list():
     sql += " ORDER BY e.data_exame DESC, e.id DESC"
     exams = conn.execute(sql, parameters).fetchall()
     patients = []
-    if identity["role"] == "admin":
-        patients = conn.execute(
-            "SELECT u.id, u.nome FROM usuarios u JOIN pacientes p ON p.usuario_id = u.id WHERE u.ativo = 1 ORDER BY u.nome"
-        ).fetchall()
-    elif identity["role"] == "profissional":
+    if identity["role"] == "profissional":
         patients = conn.execute(
             "SELECT u.id, u.nome FROM usuarios u JOIN profissional_paciente pp "
             "ON pp.paciente_usuario_id = u.id AND pp.profissional_usuario_id = ? AND pp.ativo = 1 "
@@ -1069,7 +1072,7 @@ def revoke_share(exam_id, share_id):
 def attach_report(exam_id):
     conn = _connect()
     identity = _identity(conn)
-    if identity["role"] not in {"profissional", "admin"}:
+    if identity["role"] != "profissional":
         conn.close()
         abort(403)
     exam = _get_exam(conn, exam_id)
@@ -1125,7 +1128,7 @@ def attach_report(exam_id):
 def update_exam_status(exam_id):
     conn = _connect()
     identity = _identity(conn)
-    if identity["role"] not in {"profissional", "admin"}:
+    if identity["role"] != "profissional":
         conn.close()
         abort(403)
     exam = _get_exam(conn, exam_id)
@@ -1197,218 +1200,233 @@ def notifications():
 def manage_users():
     conn = _connect()
     identity = _identity(conn)
-    if identity["role"] != "admin":
+    if not _is_primary_admin(conn, identity):
         conn.close()
         abort(403)
-    if request.method == "POST":
-        nome = request.form.get("nome", "").strip()
-        username = request.form.get("username", "").strip().lower()
-        email = request.form.get("email", "").strip().lower()
-        senha = request.form.get("senha", "")
-        registration = request.form.get("registro_profissional", "").strip()
-        specialty = request.form.get("especialidade", "").strip()
-        if not all((nome, username, email, senha, registration, specialty)):
-            conn.close()
-            flash("Preencha todos os campos do profissional.")
-            return redirect(url_for("clinical.manage_users"))
-        try:
-            cursor = conn.execute(
-                "INSERT INTO usuarios (nome, username, email, senha, tipo_conta, registro_profissional, especialidade) "
-                "VALUES (?, ?, ?, ?, 'profissional', ?, ?)",
-                (nome, username, email, generate_password_hash(senha), registration, specialty),
-            )
-            _audit(conn, "usuario.profissional_criado", details={"usuario_id": cursor.lastrowid})
-            conn.commit()
-            flash("Conta profissional criada.")
-        except sqlite3.IntegrityError:
-            conn.rollback()
-            flash("E-mail ou usuário já cadastrado.")
-        conn.close()
-        return redirect(url_for("clinical.manage_users"))
-    users = conn.execute(
-        "SELECT id, nome, username, email, tipo_conta, ativo, registro_profissional, especialidade "
-        "FROM usuarios ORDER BY nome"
-    ).fetchall()
-    patients = conn.execute(
-        "SELECT u.id, u.nome FROM usuarios u JOIN pacientes p ON p.usuario_id = u.id WHERE u.ativo = 1 ORDER BY u.nome"
-    ).fetchall()
-    assignments = conn.execute(
-        "SELECT pp.profissional_usuario_id, pp.paciente_usuario_id, profissional.nome AS profissional_nome, "
-        "paciente.nome AS paciente_nome FROM profissional_paciente pp "
-        "JOIN usuarios profissional ON profissional.id = pp.profissional_usuario_id "
-        "JOIN usuarios paciente ON paciente.id = pp.paciente_usuario_id "
-        "WHERE pp.ativo = 1 ORDER BY profissional.nome, paciente.nome"
-    ).fetchall()
     conn.close()
-    return render_template("admin_usuarios_dinamico.html", usuarios=users, pacientes=patients, atribuicoes=assignments)
+    if request.method == "GET":
+        return redirect(url_for("admin"))
+
+    nome = request.form.get("nome", "").strip()
+    username = request.form.get("username", "").strip().lower()
+    email = request.form.get("email", "").strip().lower()
+    senha = request.form.get("senha", "")
+    try:
+        email = validate_email(email, check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        flash("Informe um endereço de e-mail válido.")
+        return redirect(url_for("admin"))
+    if (
+        not nome
+        or not re.fullmatch(r"[a-z0-9_.-]{3,32}", username)
+        or len(senha) < 12
+    ):
+        flash("Informe nome, usuário válido e uma senha inicial com pelo menos 12 caracteres.")
+        return redirect(url_for("admin"))
+
+    conn = _connect()
+    identity = _identity(conn)
+    if not _is_primary_admin(conn, identity):
+        conn.close()
+        abort(403)
+    principal = conn.execute(
+        "SELECT email_principal FROM configuracao_admin WHERE id = 1"
+    ).fetchone()
+    if email == principal["email_principal"].casefold():
+        conn.close()
+        flash("O e-mail principal não pode ser usado por outra conta.")
+        return redirect(url_for("admin"))
+    try:
+        cursor = conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'admin')",
+            (nome[:100], username, email, generate_password_hash(senha)),
+        )
+        _audit(
+            conn,
+            "administracao.admin_suporte_criado",
+            details={"usuario_id": cursor.lastrowid},
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        conn.close()
+        flash("E-mail ou nome de usuário já cadastrado.")
+        return redirect(url_for("admin"))
+    conn.close()
+    flash("Conta de administrador de suporte criada.")
+    return redirect(url_for("admin"))
+
+
+@clinical.route("/admin/email-principal/codigo", methods=["POST"])
+def request_primary_admin_email_change():
+    conn = _connect()
+    identity = _identity(conn)
+    if not _is_primary_admin(conn, identity):
+        conn.close()
+        abort(403)
+    try:
+        new_email = validate_email(
+            request.form.get("email", "").strip(), check_deliverability=False
+        ).normalized.lower()
+    except EmailNotValidError:
+        conn.close()
+        flash("Informe um endereço de e-mail válido.")
+        return redirect(url_for("admin"))
+
+    settings = conn.execute(
+        "SELECT email_principal, codigo_enviado_em FROM configuracao_admin WHERE id = 1"
+    ).fetchone()
+    if new_email == settings["email_principal"].casefold():
+        conn.close()
+        flash("O novo e-mail deve ser diferente do atual.")
+        return redirect(url_for("admin"))
+    registered = conn.execute(
+        "SELECT 1 FROM usuarios WHERE lower(email) = ? AND id != ?",
+        (new_email, identity["id"]),
+    ).fetchone()
+    if registered:
+        conn.close()
+        flash("Esse e-mail já está associado a outra conta.")
+        return redirect(url_for("admin"))
+    if (
+        settings["codigo_enviado_em"]
+        and int(time.time()) - settings["codigo_enviado_em"] < ADMIN_EMAIL_CODE_RESEND_DELAY
+    ):
+        conn.close()
+        flash("Aguarde antes de solicitar outro código.")
+        return redirect(url_for("admin"))
+    if not (current_app.config.get("EMAIL_SENDER") or current_app.config.get("EMAIL_HOST")):
+        conn.close()
+        flash("O envio de e-mail não está configurado; a alteração não foi iniciada.")
+        return redirect(url_for("admin"))
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    conn.execute(
+        "UPDATE configuracao_admin SET email_pendente = ?, codigo_hash = ?, "
+        "codigo_expira_em = ?, codigo_tentativas = 0, codigo_enviado_em = ? WHERE id = 1",
+        (
+            new_email,
+            generate_password_hash(code),
+            int(time.time()) + ADMIN_EMAIL_CODE_TTL,
+            int(time.time()),
+        ),
+    )
+    conn.commit()
+    try:
+        _deliver_email(
+            settings["email_principal"],
+            "Código para alterar o e-mail principal do CorpusLab",
+            f"Seu código de confirmação é {code}. Ele expira em 10 minutos.",
+        )
+    except Exception:
+        current_app.logger.exception("Falha ao enviar código para alterar e-mail principal")
+        conn.execute(
+            "UPDATE configuracao_admin SET email_pendente = NULL, codigo_hash = NULL, "
+            "codigo_expira_em = NULL, codigo_tentativas = 0, codigo_enviado_em = NULL WHERE id = 1"
+        )
+        conn.commit()
+        conn.close()
+        flash("Não foi possível enviar o código. A alteração não foi iniciada.")
+        return redirect(url_for("admin"))
+    conn.close()
+    flash("Enviamos um código ao e-mail principal atual. Ele expira em 10 minutos.")
+    return redirect(url_for("admin"))
+
+
+@clinical.route("/admin/email-principal/confirmar", methods=["POST"])
+def confirm_primary_admin_email_change():
+    conn = _connect()
+    identity = _identity(conn)
+    if not _is_primary_admin(conn, identity):
+        conn.close()
+        abort(403)
+    settings = conn.execute(
+        "SELECT email_principal, email_pendente, codigo_hash, codigo_expira_em, "
+        "codigo_tentativas FROM configuracao_admin WHERE id = 1"
+    ).fetchone()
+    now = int(time.time())
+    code = request.form.get("codigo", "").strip()
+    if (
+        not settings["codigo_hash"]
+        or not settings["email_pendente"]
+        or not settings["codigo_expira_em"]
+        or settings["codigo_expira_em"] <= now
+        or settings["codigo_tentativas"] >= ADMIN_EMAIL_CODE_MAX_ATTEMPTS
+    ):
+        conn.execute(
+            "UPDATE configuracao_admin SET email_pendente = NULL, codigo_hash = NULL, "
+            "codigo_expira_em = NULL, codigo_tentativas = 0, codigo_enviado_em = NULL WHERE id = 1"
+        )
+        conn.commit()
+        conn.close()
+        flash("O código expirou ou não está mais válido. Solicite outro.")
+        return redirect(url_for("admin"))
+    if not check_password_hash(settings["codigo_hash"], code):
+        attempts = settings["codigo_tentativas"] + 1
+        if attempts >= ADMIN_EMAIL_CODE_MAX_ATTEMPTS:
+            conn.execute(
+                "UPDATE configuracao_admin SET email_pendente = NULL, codigo_hash = NULL, "
+                "codigo_expira_em = NULL, codigo_tentativas = 0, codigo_enviado_em = NULL WHERE id = 1"
+            )
+            message = "Limite de tentativas atingido. Solicite outro código."
+        else:
+            conn.execute(
+                "UPDATE configuracao_admin SET codigo_tentativas = ? WHERE id = 1",
+                (attempts,),
+            )
+            message = "Código inválido."
+        conn.commit()
+        conn.close()
+        flash(message)
+        return redirect(url_for("admin"))
+
+    try:
+        updated = conn.execute(
+            "UPDATE usuarios SET email = ? WHERE id = ? AND tipo_conta = 'admin' "
+            "AND lower(email) = ?",
+            (settings["email_pendente"], identity["id"], settings["email_principal"].casefold()),
+        )
+        if updated.rowcount != 1:
+            conn.rollback()
+            conn.close()
+            flash("Não foi possível confirmar a conta administrativa principal.")
+            return redirect(url_for("admin"))
+        conn.execute(
+            "UPDATE configuracao_admin SET email_principal = email_pendente, email_pendente = NULL, "
+            "codigo_hash = NULL, codigo_expira_em = NULL, codigo_tentativas = 0, codigo_enviado_em = NULL "
+            "WHERE id = 1"
+        )
+        _audit(conn, "administracao.email_principal_alterado")
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        conn.close()
+        flash("Esse e-mail já está associado a outra conta.")
+        return redirect(url_for("admin"))
+    conn.close()
+    flash("E-mail principal atualizado.")
+    return redirect(url_for("admin"))
 
 
 @clinical.route("/admin/usuarios/<int:user_id>/pacientes", methods=["POST"])
-def assign_patient(user_id):
-    conn = _connect()
-    identity = _identity(conn)
-    if identity["role"] != "admin":
-        conn.close()
-        abort(403)
-    patient_id = request.form.get("paciente_usuario_id", "")
-    professional = conn.execute(
-        "SELECT id FROM usuarios WHERE id = ? AND tipo_conta = 'profissional' AND ativo = 1", (user_id,)
-    ).fetchone()
-    patient = conn.execute(
-        "SELECT u.id FROM usuarios u JOIN pacientes p ON p.usuario_id = u.id WHERE u.id = ? AND u.ativo = 1",
-        (patient_id,),
-    ).fetchone()
-    if not professional or not patient:
-        conn.close()
-        abort(400)
-    conn.execute(
-        """INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id, ativo, atribuido_em)
-           VALUES (?, ?, 1, ?) ON CONFLICT(profissional_usuario_id, paciente_usuario_id)
-           DO UPDATE SET ativo = 1, atribuido_em = excluded.atribuido_em""",
-        (user_id, patient["id"], _now()),
-    )
-    _audit(conn, "permissao.profissional_paciente.criada", details={"profissional_id": user_id, "paciente_id": patient["id"]})
-    conn.commit()
-    conn.close()
-    flash("Atribuição de paciente concedida ao profissional.")
-    return redirect(url_for("clinical.manage_users"))
+def assign_patient(**_path_parameters):
+    abort(403)
 
 
 @clinical.route("/admin/usuarios/<int:user_id>/pacientes/<int:patient_id>/revogar", methods=["POST"])
-def revoke_patient_assignment(user_id, patient_id):
-    conn = _connect()
-    identity = _identity(conn)
-    if identity["role"] != "admin":
-        conn.close()
-        abort(403)
-    cursor = conn.execute(
-        "UPDATE profissional_paciente SET ativo = 0 WHERE profissional_usuario_id = ? AND paciente_usuario_id = ? AND ativo = 1",
-        (user_id, patient_id),
-    )
-    if cursor.rowcount:
-        _audit(conn, "permissao.profissional_paciente.revogada", details={"profissional_id": user_id, "paciente_id": patient_id})
-    conn.commit()
-    conn.close()
-    return redirect(url_for("clinical.manage_users"))
+def revoke_patient_assignment(**_path_parameters):
+    abort(403)
 
 
 @clinical.route("/admin/usuarios/<int:user_id>/status", methods=["POST"])
-def change_user_status(user_id):
-    conn = _connect()
-    identity = _identity(conn)
-    if identity["role"] != "admin" or identity["id"] == user_id:
-        conn.close()
-        abort(403)
-    target = conn.execute("SELECT ativo, tipo_conta FROM usuarios WHERE id = ?", (user_id,)).fetchone()
-    if not target:
-        conn.close()
-        abort(404)
-    active = 0 if target["ativo"] else 1
-    conn.execute("UPDATE usuarios SET ativo = ? WHERE id = ?", (active, user_id))
-    _audit(conn, "usuario.status_alterado", details={"usuario_id": user_id, "ativo": bool(active)})
-    conn.commit()
-    conn.close()
-    flash("Conta atualizada.")
-    return redirect(url_for("clinical.manage_users"))
+def change_user_status(**_path_parameters):
+    abort(403)
 
 
 @clinical.route("/admin/relatorios/acessos")
 def access_report():
-    conn = _connect()
-    identity = _identity(conn)
-    if identity["role"] != "admin":
-        conn.close()
-        abort(403)
-    action_filter = request.args.get("acao", "").strip()
-    conditions = []
-    parameters = []
-    if action_filter:
-        conditions.append("a.acao = ?")
-        parameters.append(action_filter)
-    start_date = request.args.get("inicio", "").strip()
-    end_date = request.args.get("fim", "").strip()
-    for value, operator in ((start_date, ">="), (end_date, "<=")):
-        if value:
-            try:
-                date.fromisoformat(value)
-            except ValueError:
-                conn.close()
-                abort(400)
-            conditions.append(f"date(a.criado_em) {operator} date(?)")
-            parameters.append(value)
-    _audit(conn, "relatorio.acessos.consultado")
-    sql = """SELECT a.id, a.criado_em, a.acao, ator.nome AS ator_nome,
-                    paciente.nome AS paciente_nome, a.exame_id, a.ip, a.risco, a.detalhes
-             FROM auditoria a
-             LEFT JOIN usuarios ator ON ator.id = a.ator_id
-             LEFT JOIN usuarios paciente ON paciente.id = a.paciente_usuario_id"""
-    if conditions:
-        sql += " WHERE " + " AND ".join(conditions)
-    sql += " ORDER BY a.criado_em DESC LIMIT 1000"
-    rows = conn.execute(sql, parameters).fetchall()
-    if request.args.get("formato") == "csv":
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(("id", "data_hora", "acao", "ator", "paciente", "exame_id", "ip", "risco", "detalhes"))
-        writer.writerows(tuple(row) for row in rows)
-        conn.commit()
-        conn.close()
-        response = make_response(output.getvalue())
-        response.headers["Content-Type"] = "text/csv; charset=utf-8"
-        response.headers["Content-Disposition"] = "attachment; filename=relatorio-acessos.csv"
-        return response
-    if request.args.get("formato") == "pdf":
-        output = io.BytesIO()
-        document = SimpleDocTemplate(
-            output, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
-            topMargin=12 * mm, bottomMargin=12 * mm,
-        )
-        styles = getSampleStyleSheet()
-        body = styles["BodyText"]
-        body.fontSize = 7
-        body.leading = 9
-        cells = [["ID", "Data e hora", "Ação", "Ator", "Paciente", "Exame", "IP", "Risco", "Detalhes"]]
-        for row in rows:
-            cells.append([
-                Paragraph(escape(str(value if value is not None else "-")), body)
-                for value in tuple(row)
-            ])
-        widths_mm = (8, 27, 35, 32, 32, 14, 28, 15, 60)
-        table = Table(cells, repeatRows=1, colWidths=[width * mm for width in widths_mm])
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#155b8f")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#ccd5dc")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f8")]),
-            ("LEFTPADDING", (0, 0), (-1, -1), 3),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]))
-        document.build([
-            Paragraph("Relatório de auditoria de acessos", styles["Title"]),
-            Spacer(1, 5 * mm),
-            table,
-        ])
-        conn.commit()
-        conn.close()
-        response = make_response(output.getvalue())
-        response.headers["Content-Type"] = "application/pdf"
-        response.headers["Content-Disposition"] = "attachment; filename=relatorio-acessos.pdf"
-        return response
-    shares = conn.execute(
-        """SELECT c.id, c.consentido_em, c.revogado_em, c.pode_visualizar, c.pode_baixar,
-                  paciente.nome AS paciente_nome, responsavel.nome AS responsavel_nome, c.exame_id
-           FROM compartilhamentos c
-           JOIN usuarios paciente ON paciente.id = c.paciente_usuario_id
-           JOIN usuarios responsavel ON responsavel.id = c.responsavel_usuario_id
-           ORDER BY c.consentido_em DESC LIMIT 500"""
-    ).fetchall()
-    conn.commit()
-    conn.close()
-    return render_template("admin_auditoria.html", registros=rows, compartilhamentos=shares)
+    abort(403)
 
 
 @clinical.route("/api/hospital/exames", methods=["POST"])

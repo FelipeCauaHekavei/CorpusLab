@@ -42,6 +42,28 @@ def init_db(app=None):
         )
         """
     )
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS configuracao_admin (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            email_principal TEXT NOT NULL,
+            email_pendente TEXT,
+            codigo_hash TEXT,
+            codigo_expira_em INTEGER,
+            codigo_tentativas INTEGER NOT NULL DEFAULT 0,
+            codigo_enviado_em INTEGER
+        )
+        """
+    )
+    email_principal = (
+        (app.config.get("ADMIN_EMAIL") or "felipecauahekaveii@gmail.com")
+        if app is not None
+        else "felipecauahekaveii@gmail.com"
+    )
+    cursor.execute(
+        "INSERT OR IGNORE INTO configuracao_admin (id, email_principal) VALUES (1, ?)",
+        (email_principal.strip().lower(),),
+    )
     colunas = {linha[1] for linha in cursor.execute("PRAGMA table_info(usuarios)")}
     for nome, definicao in (
         ("username", "TEXT"),

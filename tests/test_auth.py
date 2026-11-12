@@ -72,6 +72,28 @@ class AuthFlowTestCase(unittest.TestCase):
             data["paciente_usuario_id"] = str(paciente_usuario_id)
         return self.client.post("/exames", data=data, content_type="multipart/form-data")
 
+    def criar_profissional_atribuido(self, paciente_usuario_id):
+        conn = get_connection(self.app)
+        cursor = conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'profissional')",
+            ("Dra. Teste", "medica-teste", "medica-teste@email.com", generate_password_hash("Senha-medica-123")),
+        )
+        profissional_id = cursor.lastrowid
+        conn.execute(
+            "INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id) VALUES (?, ?)",
+            (profissional_id, paciente_usuario_id),
+        )
+        conn.commit()
+        conn.close()
+        return profissional_id
+
+    def login_profissional_teste(self):
+        self.client.get("/logout")
+        return self.client.post(
+            "/login", data={"username": "medica-teste", "senha": "Senha-medica-123"}
+        )
+
     def test_register_and_login_flow(self):
         response = self.client.post(
             "/cadastro",
@@ -179,7 +201,7 @@ class AuthFlowTestCase(unittest.TestCase):
             data={"username": "rootadmin", "senha": "Senha-root-123"},
             follow_redirects=True,
         )
-        self.assertIn(b"Usu\xc3\xa1rios cadastrados", response.data)
+        self.assertIn(b"Administra\xc3\xa7\xc3\xa3o e suporte", response.data)
 
     def test_csrf_token_is_required_outside_testing_mode(self):
         csrf_app = create_app(
@@ -378,7 +400,30 @@ class AuthFlowTestCase(unittest.TestCase):
     def test_uploaded_exam_is_encrypted_and_patient_can_view_and_download(self):
         self.criar_conta("Ana", "ana", "ana@email.com")
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        conn.close()
+        self.assertNotIn(b"Adicionar exame", self.client.get("/exames").data)
         response = self.enviar_exame()
+        self.assertEqual(response.status_code, 403)
+        conn = get_connection(self.app)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM exames").fetchone()[0], 0)
+        conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'admin')",
+            ("Admin", "admin-teste", "admin-teste@email.com", generate_password_hash("Senha-admin-123")),
+        )
+        conn.commit()
+        conn.close()
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "admin-teste", "senha": "Senha-admin-123"})
+        self.assertNotIn(b"Adicionar exame", self.client.get("/exames").data)
+        self.assertEqual(self.enviar_exame(patient_id).status_code, 403)
+
+        self.client.get("/logout")
+        self.criar_profissional_atribuido(patient_id)
+        self.login_profissional_teste()
+        response = self.enviar_exame(patient_id)
         self.assertEqual(response.status_code, 302)
 
         conn = get_connection(self.app)
@@ -387,6 +432,8 @@ class AuthFlowTestCase(unittest.TestCase):
         exam_id = stored[0]
         conn.close()
 
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
         response = self.client.get(f"/exames/{exam_id}/arquivo")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data.startswith(b"%PDF-"))
@@ -407,6 +454,11 @@ class AuthFlowTestCase(unittest.TestCase):
         self.criar_conta("Bia", "bia", "bia@email.com", tipo_conta="responsavel")
         self.criar_conta("Ana", "ana", "ana@email.com")
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        conn.close()
+        self.criar_profissional_atribuido(patient_id)
+        self.login_profissional_teste()
         image = BytesIO()
         Image.new("RGB", (24, 16), color="white").save(image, format="PNG")
         image.seek(0)
@@ -415,6 +467,7 @@ class AuthFlowTestCase(unittest.TestCase):
             data={
                 "tipo": "Radiografia",
                 "data_exame": "2026-10-08",
+                "paciente_usuario_id": str(patient_id),
                 "arquivo": (image, "radiografia.png"),
             },
             content_type="multipart/form-data",
@@ -436,6 +489,7 @@ class AuthFlowTestCase(unittest.TestCase):
         self.client.get("/logout")
         self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
         downloaded = self.client.get(f"/exames/{exam_id}/download")
+        self.assertEqual(downloaded.status_code, 200)
         self.assertEqual(downloaded.mimetype, "application/pdf")
         self.assertTrue(downloaded.data.startswith(b"%PDF-"))
         self.assertIn("radiografia.pdf", downloaded.headers["Content-Disposition"])
@@ -446,7 +500,9 @@ class AuthFlowTestCase(unittest.TestCase):
         patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
         conn.close()
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
-        self.enviar_exame()
+        self.criar_profissional_atribuido(patient_id)
+        self.login_profissional_teste()
+        self.enviar_exame(patient_id)
         conn = get_connection(self.app)
         exam_id = conn.execute("SELECT id FROM exames").fetchone()[0]
         conn.close()
@@ -475,7 +531,9 @@ class AuthFlowTestCase(unittest.TestCase):
         patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
         conn.close()
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
-        self.enviar_exame()
+        self.criar_profissional_atribuido(patient_id)
+        self.login_profissional_teste()
+        self.enviar_exame(patient_id)
         conn = get_connection(self.app)
         exam_id = conn.execute("SELECT id FROM exames").fetchone()[0]
         conn.close()
@@ -565,32 +623,106 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertNotIn(b"laudo", exam[1])
         self.assertEqual(notices, 1)
 
-    def test_admin_can_create_professional_and_export_audit_report(self):
+    def test_primary_admin_can_manage_support_accounts_without_personal_data(self):
+        sent_messages = []
+        self.app.config["EMAIL_SENDER"] = lambda destination, message: sent_messages.append((destination, message))
+        self.assertEqual(self.app.config["ADMIN_EMAIL"], "felipecauahekaveii@gmail.com")
+        self.criar_conta("Ana Paciente", "ana", "ana@email.com")
         conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
         conn.execute(
             "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) VALUES (?, ?, ?, ?, 'admin')",
-            ("Admin", "admin", "admin@exemplo.com", generate_password_hash("Senha-admin-123")),
+            ("Admin principal", "admin-principal", self.app.config["ADMIN_EMAIL"],
+             generate_password_hash("Senha-admin-123")),
         )
         conn.commit()
         conn.close()
-        self.client.post("/login", data={"username": "admin", "senha": "Senha-admin-123"})
+        self.client.post("/login", data={"username": "admin-principal", "senha": "Senha-admin-123"})
+        page = self.client.get("/admin")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn(b"Ana Paciente", page.data)
+        self.assertNotIn(b"ana@email.com", page.data)
+        self.assertEqual(self.client.get("/exames").status_code, 403)
+        self.assertEqual(self.client.get("/admin/relatorios/acessos?formato=csv").status_code, 403)
+        self.assertEqual(self.client.get(f"/profissional/pacientes/{patient_id}").status_code, 403)
+        self.assertEqual(self.client.get("/profissional").status_code, 403)
+        self.assertEqual(
+            self.client.post("/admin/usuarios/1/pacientes", data={"paciente_usuario_id": str(patient_id)}).status_code,
+            403,
+        )
+
         response = self.client.post(
             "/admin/usuarios",
-            data={"nome": "Dra. Lia", "username": "lia.med", "email": "lia@hospital.test", "senha": "Senha-med-123", "registro_profissional": "CRM-123", "especialidade": "Clínica médica"},
+            data={
+                "nome": "Suporte",
+                "username": "suporte",
+                "email": "suporte@corpuslab.com",
+                "senha": "Senha-suporte-123",
+            },
         )
         self.assertEqual(response.status_code, 302)
-        response = self.client.get("/admin/relatorios/acessos?formato=csv")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"login.senha_validada", response.data)
-        report_page = self.client.get("/admin/relatorios/acessos?inicio=2020-01-01&fim=2026-12-31")
-        self.assertIn(b"formato=pdf&amp;inicio=2020-01-01&amp;fim=2026-12-31", report_page.data)
-        pdf = self.client.get("/admin/relatorios/acessos?formato=pdf&inicio=2020-01-01")
-        self.assertEqual(pdf.mimetype, "application/pdf")
-        self.assertTrue(pdf.data.startswith(b"%PDF-"))
         conn = get_connection(self.app)
-        role = conn.execute("SELECT tipo_conta, registro_profissional, especialidade FROM usuarios WHERE username = 'lia.med'").fetchone()
+        role = conn.execute("SELECT tipo_conta FROM usuarios WHERE username = 'suporte'").fetchone()
         conn.close()
-        self.assertEqual(tuple(role), ("profissional", "CRM-123", "Clínica médica"))
+        self.assertEqual(role[0], "admin")
+
+        old_email = self.app.config["ADMIN_EMAIL"]
+        response = self.client.post(
+            "/admin/email-principal/codigo",
+            data={"email": "novo-principal@corpuslab.com"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(sent_messages[0][0], old_email)
+        conn = get_connection(self.app)
+        challenge = conn.execute(
+            "SELECT email_principal, codigo_hash FROM configuracao_admin WHERE id = 1"
+        ).fetchone()
+        conn.close()
+        self.assertEqual(challenge[0], old_email)
+        code = re.search(r"(\d{6})", sent_messages[0][1]).group(1)
+        self.assertNotEqual(challenge[1], code)
+        self.client.post("/admin/email-principal/confirmar", data={"codigo": "000000" if code != "000000" else "999999"})
+        conn = get_connection(self.app)
+        self.assertEqual(
+            conn.execute("SELECT email_principal FROM configuracao_admin WHERE id = 1").fetchone()[0],
+            old_email,
+        )
+        conn.close()
+        response = self.client.post("/admin/email-principal/confirmar", data={"codigo": code})
+        self.assertEqual(response.status_code, 302)
+        conn = get_connection(self.app)
+        changed_email = conn.execute(
+            "SELECT email_principal FROM configuracao_admin WHERE id = 1"
+        ).fetchone()[0]
+        account_email = conn.execute(
+            "SELECT email FROM usuarios WHERE username = 'admin-principal'"
+        ).fetchone()[0]
+        conn.close()
+        self.assertEqual(changed_email, "novo-principal@corpuslab.com")
+        self.assertEqual(account_email, changed_email)
+
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "suporte", "senha": "Senha-suporte-123"})
+        self.assertEqual(self.client.get("/admin").status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                "/admin/usuarios",
+                data={
+                    "nome": "Outro",
+                    "username": "outro",
+                    "email": "outro@corpuslab.com",
+                    "senha": "Senha-outro-123",
+                },
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/admin/email-principal/codigo",
+                data={"email": "nao-autorizado@corpuslab.com"},
+            ).status_code,
+            403,
+        )
 
     def test_professional_can_upload_exam_and_attach_report(self):
         sent_messages = []
@@ -600,21 +732,16 @@ class AuthFlowTestCase(unittest.TestCase):
         conn = get_connection(self.app)
         patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
         conn.execute(
-            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) VALUES (?, ?, ?, ?, 'admin')",
-            ("Admin", "admin", "admin@exemplo.com", generate_password_hash("Senha-admin-123")),
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'profissional')",
+            ("Dra. Lia", "lia.med", "lia@hospital.test", generate_password_hash("Senha-med-123")),
         )
+        professional_id = conn.execute(
+            "SELECT id FROM usuarios WHERE username = 'lia.med'"
+        ).fetchone()[0]
         conn.commit()
         conn.close()
 
-        self.client.post("/login", data={"username": "admin", "senha": "Senha-admin-123"})
-        self.client.post(
-            "/admin/usuarios",
-            data={"nome": "Dra. Lia", "username": "lia.med", "email": "lia@hospital.test", "senha": "Senha-med-123", "registro_profissional": "CRM-456", "especialidade": "Radiologia"},
-        )
-        conn = get_connection(self.app)
-        professional_id = conn.execute("SELECT id FROM usuarios WHERE username = 'lia.med'").fetchone()[0]
-        conn.close()
-        self.client.get("/logout")
         self.client.post("/login", data={"username": "lia.med", "senha": "Senha-med-123"})
         response = self.enviar_exame(patient_id, "Radiografia")
         self.assertEqual(response.status_code, 302)
@@ -622,12 +749,13 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM exames").fetchone()[0], 0)
         conn.close()
         self.client.get("/logout")
-        self.client.post("/login", data={"username": "admin", "senha": "Senha-admin-123"})
-        self.client.post(
-            f"/admin/usuarios/{professional_id}/pacientes",
-            data={"paciente_usuario_id": str(patient_id)},
+        conn = get_connection(self.app)
+        conn.execute(
+            "INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id) VALUES (?, ?)",
+            (professional_id, patient_id),
         )
-        self.client.get("/logout")
+        conn.commit()
+        conn.close()
         self.client.post("/login", data={"username": "lia.med", "senha": "Senha-med-123"})
         response = self.enviar_exame(patient_id, "Radiografia")
         self.assertEqual(response.status_code, 302)
