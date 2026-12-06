@@ -1,6 +1,10 @@
 import os
 
+from dotenv import load_dotenv
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, "..", ".env"))
+
 SECRET_KEY = os.environ.get("CORPUSLAB_SECRET_KEY", "chave-local-nao-usar-em-producao")
 DATABASE = os.path.join("database", "database.db")
 EMAIL_HOST = os.environ.get("CORPUSLAB_EMAIL_HOST")

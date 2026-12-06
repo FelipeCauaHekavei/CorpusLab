@@ -10,3 +10,4 @@ cryptography>=42,<47
 reportlab>=4.2,<5
 Pillow>=10,<13
 email-validator>=2.2,<3
+python-dotenv>=1,<2

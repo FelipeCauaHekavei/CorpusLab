@@ -47,13 +47,15 @@ def _send_email(app, destination, message):
     host = app.config.get("EMAIL_HOST")
     if not host:
         raise RuntimeError("Provedor de e-mail não configurado")
+    port = app.config.get("EMAIL_PORT", 587)
     email = EmailMessage()
     email["Subject"] = "Código de segurança CorpusLab"
-    email["From"] = app.config.get("EMAIL_FROM", app.config.get("EMAIL_USERNAME", ""))
+    email["From"] = app.config.get("EMAIL_FROM") or app.config.get("EMAIL_USERNAME") or ""
     email["To"] = destination
     email.set_content(message)
-    with smtplib.SMTP(host, app.config.get("EMAIL_PORT", 587), timeout=10) as smtp:
-        if app.config.get("EMAIL_USE_TLS", True):
+    smtp_class = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
+    with smtp_class(host, port, timeout=10) as smtp:
+        if port != 465 and app.config.get("EMAIL_USE_TLS", True):
             smtp.starttls()
         username = app.config.get("EMAIL_USERNAME")
         if username:
@@ -160,6 +162,13 @@ def create_app(test_config=None):
     )
     if test_config is not None:
         app.config.update(test_config)
+    if app.testing:
+        app.config.update(
+            EMAIL_HOST=None,
+            EMAIL_USERNAME=None,
+            EMAIL_PASSWORD=None,
+            EMAIL_FROM=None,
+        )
     init_db(app)
     if app.config.get("ADMIN_BOOTSTRAP_PASSWORD"):
         conn = get_connection(app)

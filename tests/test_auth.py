@@ -6,11 +6,12 @@ import unittest
 import base64
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+from unittest.mock import patch
 
 import pyotp
 from PIL import Image
 from cryptography.fernet import Fernet
-from Corpus_lab.app import create_app
+from Corpus_lab.app import _send_email, create_app
 from Corpus_lab.database.database import get_connection
 from Corpus_lab.database.models import (
     Administrador,
@@ -44,6 +45,12 @@ class AuthFlowTestCase(unittest.TestCase):
             }
         )
         self.client = self.app.test_client()
+
+    def test_testing_mode_does_not_inherit_smtp_credentials(self):
+        self.assertIsNone(self.app.config["EMAIL_HOST"])
+        self.assertIsNone(self.app.config["EMAIL_USERNAME"])
+        self.assertIsNone(self.app.config["EMAIL_PASSWORD"])
+        self.assertIsNone(self.app.config["EMAIL_FROM"])
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -165,6 +172,42 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertIn("/dashboard", client.post(
             "/login", data={"username": "ana", "senha": "Senha-teste-123"}
         ).location)
+
+    def test_smtp_email_falls_back_to_username_as_sender(self):
+        self.app.config.update(
+            EMAIL_HOST="smtp.example.com",
+            EMAIL_PORT=587,
+            EMAIL_USERNAME="sender@example.com",
+            EMAIL_PASSWORD="password",
+            EMAIL_FROM=None,
+            EMAIL_USE_TLS=True,
+        )
+        with patch("Corpus_lab.app.smtplib.SMTP") as smtp_factory:
+            _send_email(self.app, "recipient@example.com", "Código de teste")
+
+        smtp = smtp_factory.return_value.__enter__.return_value
+        email = smtp.send_message.call_args.args[0]
+        self.assertEqual(email["From"], "sender@example.com")
+        smtp.starttls.assert_called_once_with()
+
+    def test_smtp_email_uses_implicit_tls_on_port_465(self):
+        self.app.config.update(
+            EMAIL_HOST="smtp.example.com",
+            EMAIL_PORT=465,
+            EMAIL_USERNAME="sender@example.com",
+            EMAIL_PASSWORD="password",
+            EMAIL_FROM="sender@example.com",
+            EMAIL_USE_TLS=True,
+        )
+        with patch("Corpus_lab.app.smtplib.SMTP") as smtp_factory, patch(
+            "Corpus_lab.app.smtplib.SMTP_SSL"
+        ) as smtp_ssl_factory:
+            _send_email(self.app, "recipient@example.com", "Código de teste")
+
+        smtp_factory.assert_not_called()
+        smtp = smtp_ssl_factory.return_value.__enter__.return_value
+        smtp.starttls.assert_not_called()
+        smtp.send_message.assert_called_once()
 
     def test_public_signup_cannot_claim_admin_email(self):
         response = self.client.post(

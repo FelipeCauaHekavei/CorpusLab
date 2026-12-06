@@ -18,10 +18,12 @@ O administrador é provisionado quando `CORPUSLAB_ADMIN_PASSWORD` está configur
 Para recuperação de senha por e-mail ou SMS, configure SMTP e/ou Twilio. As demais variáveis de ambiente são:
 
 - `CORPUSLAB_SECRET_KEY`: chave secreta Flask, obrigatória em produção.
-- `CORPUSLAB_EMAIL_HOST`, `CORPUSLAB_EMAIL_PORT`, `CORPUSLAB_EMAIL_USERNAME`, `CORPUSLAB_EMAIL_PASSWORD`, `CORPUSLAB_EMAIL_FROM` e `CORPUSLAB_EMAIL_USE_TLS`.
+- `CORPUSLAB_EMAIL_HOST`, `CORPUSLAB_EMAIL_PORT`, `CORPUSLAB_EMAIL_USERNAME`, `CORPUSLAB_EMAIL_PASSWORD`, `CORPUSLAB_EMAIL_FROM` e `CORPUSLAB_EMAIL_USE_TLS`. Use a porta 587 para STARTTLS ou 465 para TLS implícito; se `EMAIL_FROM` não for informado, o endereço de usuário SMTP é usado como remetente.
 - `CORPUSLAB_TWILIO_ACCOUNT_SID`, `CORPUSLAB_TWILIO_AUTH_TOKEN` e `CORPUSLAB_TWILIO_FROM_NUMBER`.
 - `CORPUSLAB_FILE_ENCRYPTION_KEY`: chave Fernet para criptografia dos arquivos em repouso. Gere uma com `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`, armazene-a em um gerenciador de segredos e mantenha backup seguro. Em desenvolvimento, se omitida, a chave é derivada da `SECRET_KEY`; não use esse modo em produção.
 - `CORPUSLAB_HOSPITAL_SYNC_TOKEN`: token Bearer para a API de sincronização hospitalar.
+
+Em desenvolvimento, copie `.env.example` para `.env` na raiz do projeto e preencha as configurações SMTP. Para Gmail, use `smtp.gmail.com`, porta `587`, TLS habilitado e uma senha de app do Google (não a senha normal da conta). O arquivo `.env` é carregado na inicialização; variáveis já definidas no ambiente do processo têm prioridade. Reinicie a aplicação após alterar as configurações. Em produção, prefira configurar os valores no gerenciador de segredos da plataforma.
 
 O histórico clínico e as informações de prontuário também são cifrados com Fernet. Mantenha a chave `CORPUSLAB_FILE_ENCRYPTION_KEY` estável e com backup protegido: sem a chave usada para cifrar os dados, eles não podem ser recuperados. Profissionais com atribuição ativa podem consultar e atualizar dados clínicos; cada consulta e atualização é auditada. Contas administrativas são restritas ao suporte de contas e não podem consultar dados clínicos ou pessoais. O paciente deve registrar o consentimento do TCLE vigente antes de autorizar acesso familiar ou compartilhar exames. O aceite com nome digitado não substitui uma assinatura eletrônica qualificada nem validação jurídica institucional.
 
