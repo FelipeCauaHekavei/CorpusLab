@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Acompanhamento familiar</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <div class="heading">
+            <div>
+                <div class="eyebrow">ACESSO FAMILIAR POR CÓDIGO</div>
+                <h1>Exames e laudos de {{ identidade.nome }}</h1>
+                <p>Consulte os documentos e as descrições anexados pelo paciente ou profissional responsável.</p>
+            </div>
+            <a class="btn outline" href="{{ url_for('clinical.family_logout') }}">Encerrar acesso</a>
+        </div>
+        <section class="card">
+            <h2>Histórico de exames</h2>
+            <!-- A rota entrega somente exames permitidos para acesso familiar. -->
+            {% if exames %}
+                <div class="table-wrap"><table class="table">
+                    <thead><tr><th>Exame</th><th>Data</th><th>Descrição</th><th>Laudo</th><th>Profissional</th><th></th></tr></thead>
+                    <tbody>
+                    {% for exame in exames %}
+                        <tr>
+                            <td><strong>{{ exame.tipo }}</strong></td>
+                            <td>{{ exame.data_exame }}</td>
+                            <td>{{ exame.descricao or 'Sem descrição' }}</td>
+                            <td>{{ 'Disponível' if exame.laudo else 'Não anexado' }}</td>
+                            <td>{{ exame.laudo_medico_nome or exame.profissional_nome or 'Anexado pelo paciente' }}</td>
+                            <td><a href="{{ url_for('clinical.family_exam_detail', exam_id=exame.id) }}">Ver exame</a></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table></div>
+            {% else %}
+                <div class="empty">Ainda não há exames ou laudos anexados a esta conta.</div>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

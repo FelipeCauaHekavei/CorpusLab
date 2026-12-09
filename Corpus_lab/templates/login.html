@@ -49,7 +49,18 @@
                 <a href="{{ url_for('recuperar_senha') }}">Esqueci minha senha</a>
                 <a href="{{ url_for('cadastro') }}">Criar conta</a>
             </nav>
-            <p class="login-footnote">Acesso protegido às informações de acompanhamento.</p>
+            <div class="login-footnote family-code-entry">
+                <p>Acesso protegido às informações de acompanhamento.</p>
+                <h3>Acompanhar familiar</h3>
+                <p>Use o código fornecido pelo paciente para consultar exames e laudos autorizados.</p>
+                <!-- O familiar acessa com o código do paciente, sem criar uma conta própria. -->
+                <form class="login-form" method="post" action="{{ url_for('clinical.family_access') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="codigo-familiar">Código de acesso</label>
+                    <input id="codigo-familiar" name="codigo" autocomplete="off" placeholder="CL-..." required>
+                    <button class="login-submit" type="submit">Acessar informações <span aria-hidden="true">→</span></button>
+                </form>
+            </div>
         </section>
     </main>
 </body>

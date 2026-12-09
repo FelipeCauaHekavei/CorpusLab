@@ -1,3 +1,5 @@
+"""Modelos de domínio e regras de negócio independentes das rotas Flask."""
+
 from __future__ import annotations
 
 import hmac
@@ -66,6 +68,7 @@ class Autenticacao2FA:
         enviar: Callable[[Usuario, str], None],
         validade: timedelta = timedelta(minutes=10),
     ) -> None:
+        # O método de envio é injetado para desacoplar SMS/e-mail do modelo.
         self.codigo = f"{secrets.randbelow(1_000_000):06d}"
         self.data_validade = _now() + validade
         self.validado = False
@@ -121,6 +124,7 @@ class Compartilhamento:
     def permite(self, acao: str) -> bool:
         if self.status != "ativo":
             return False
+        # Visualização e download são permissões separadas e revogáveis.
         permissions = {
             "visualizar": {"visualizar", "visualizar_baixar"},
             "baixar": {"baixar", "visualizar_baixar"},
@@ -137,6 +141,7 @@ class TCLE:
     versao: str = "1.0"
 
     def assinar(self, paciente: Paciente, assinatura: str) -> None:
+        # A confirmação só é aceita quando o nome digitado coincide com o cadastro.
         if not assinatura.strip() or assinatura.strip().casefold() != paciente.nome.strip().casefold():
             raise ValueError("A assinatura deve corresponder ao nome do paciente.")
         self.assinatura_digital = assinatura.strip()
@@ -293,6 +298,7 @@ class ProfissionalSaude(Usuario):
             self.responsaveis.append(responsavel)
 
     def registrar_novo_exame(self, paciente: Paciente, exame: Exame) -> None:
+        # A atribuição é validada antes de associar o exame ao paciente.
         if paciente not in self.pacientes:
             raise PermissionError("O profissional não possui atribuição para este paciente.")
         paciente.registrar_exame(exame)
@@ -324,6 +330,7 @@ class RelatorioAcesso:
         inicio: datetime | None = None,
         fim: datetime | None = None,
     ) -> list[LoginAcesso]:
+        # Limites inclusivos permitem filtrar um período com início e fim definidos.
         self.registros = [
             record for record in registros
             if (inicio is None or record.data_hora >= inicio)

@@ -12,7 +12,7 @@ import pyotp
 from PIL import Image
 from cryptography.fernet import Fernet
 from Corpus_lab.app import _send_email, create_app
-from Corpus_lab.database.database import get_connection
+from Corpus_lab.database.database import get_connection, init_db
 from Corpus_lab.database.models import (
     Administrador,
     Autenticacao2FA,
@@ -821,12 +821,17 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         conn = get_connection(self.app)
         exam = conn.execute("SELECT status FROM exames WHERE id = ?", (exam_id,)).fetchone()
-        report = conn.execute("SELECT conteudo, medico_responsavel_id, data_emissao FROM laudos WHERE exame_id = ?", (exam_id,)).fetchone()
+        report = conn.execute(
+            "SELECT conteudo, conteudo_cifrado, medico_responsavel_id, data_emissao "
+            "FROM laudos WHERE exame_id = ?",
+            (exam_id,),
+        ).fetchone()
         conn.close()
         self.assertEqual(exam[0], "concluido")
-        self.assertEqual(report[0], "Laudo técnico de teste.")
-        self.assertEqual(report[1], professional_id)
-        self.assertTrue(report[2])
+        self.assertEqual(report[0], "")
+        self.assertNotIn("Laudo técnico de teste.".encode(), report[1])
+        self.assertEqual(report[2], professional_id)
+        self.assertTrue(report[3])
         conn = get_connection(self.app)
         patient_notice = conn.execute(
             "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = ? AND exame_id = ? AND tipo = 'laudo_disponivel'",
@@ -850,6 +855,140 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertIn(b"Painel do paciente", response.data)
         response = self.client.get(f"/exames/{exam_id}")
         self.assertIn(b"Laudo t\xc3\xa9cnico de teste", response.data)
+
+    def test_confidential_exam_is_encrypted_and_hidden_from_family_and_admin(self):
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        conn.close()
+        professional_id = self.criar_profissional_atribuido(patient_id)
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        response = self.client.post(
+            "/exames",
+            data={
+                "tipo": "Laudo sensível",
+                "data_exame": "2026-10-08",
+                "descricao": "Descrição reservada",
+                "laudo": "Informação clínica reservada",
+                "confidencial": ["0", "1"],
+                "profissional_responsavel_id": str(professional_id),
+                "arquivo": (BytesIO(b"%PDF-1.4\nconteudo sigiloso\n%%EOF"), "sigiloso.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 302)
+        conn = get_connection(self.app)
+        exam = conn.execute(
+            "SELECT id, laudo, laudo_cifrado, descricao, descricao_cifrada, confidencial, "
+            "arquivo_cifrado FROM exames"
+        ).fetchone()
+        exam_id = exam[0]
+        stored_report = conn.execute(
+            "SELECT conteudo, conteudo_cifrado FROM laudos WHERE exame_id = ?",
+            (exam_id,),
+        ).fetchone()
+        conn.close()
+        self.assertIsNone(exam[1])
+        self.assertIsNone(exam[3])
+        self.assertNotIn("Informação clínica reservada".encode(), exam[2])
+        self.assertNotIn("Descrição reservada".encode(), exam[4])
+        self.assertNotIn(b"conteudo sigiloso", exam[6])
+        self.assertEqual(exam[5], 1)
+        self.assertEqual(stored_report[0], "")
+        self.assertNotIn("Informação clínica reservada".encode(), stored_report[1])
+        self.assertIn("Informação clínica reservada".encode(), self.client.get(f"/exames/{exam_id}").data)
+        self.assertIn("Descrição reservada".encode(), self.client.get("/dashboard").data)
+
+        self.client.post("/logout")
+        self.client.post("/login", data={"username": "medica-teste", "senha": "Senha-medica-123"})
+        self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 200)
+        self.assertEqual(self.client.get(f"/exames/{exam_id}/arquivo").status_code, 200)
+
+        conn = get_connection(self.app)
+        conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'profissional')",
+            ("Outro profissional", "outro-medico", "outro@email.com", generate_password_hash("Senha-outro-123")),
+        )
+        other_id = conn.execute("SELECT id FROM usuarios WHERE username = 'outro-medico'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id) VALUES (?, ?)",
+            (other_id, patient_id),
+        )
+        conn.commit()
+        conn.close()
+        self.client.post("/logout")
+        self.client.post("/login", data={"username": "outro-medico", "senha": "Senha-outro-123"})
+        self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 403)
+        self.assertEqual(self.client.get(f"/exames/{exam_id}/arquivo").status_code, 403)
+
+        self.client.post("/logout")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        response = self.client.post("/perfil/codigo-familiar", follow_redirects=True)
+        code = re.search(rb"CL-[A-F0-9]{32}", response.data).group().decode()
+        self.client.get("/logout")
+        self.client.post("/familia/acessar", data={"codigo": code})
+        self.assertEqual(self.client.get("/familia").status_code, 200)
+        self.assertNotIn(b"Laudo sens\xc3\xadvel", self.client.get("/familia").data)
+        self.assertEqual(self.client.get(f"/familia/exames/{exam_id}").status_code, 404)
+        self.assertEqual(self.client.get(f"/familia/exames/{exam_id}/arquivo").status_code, 404)
+
+        conn = get_connection(self.app)
+        conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'admin')",
+            ("Admin de teste", "admin-privacidade", "admin-privacidade@email.test",
+             generate_password_hash("Senha-admin-123")),
+        )
+        conn.commit()
+        conn.close()
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "admin-privacidade", "senha": "Senha-admin-123"})
+        self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 403)
+        self.assertEqual(self.client.post("/familia/acessar", data={"codigo": code}).status_code, 403)
+        self.assertEqual(self.client.get("/admin/codigos-familia").status_code, 403)
+
+    def test_legacy_plaintext_reports_and_descriptions_are_migrated(self):
+        conn = get_connection(self.app)
+        cursor = conn.execute(
+            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) "
+            "VALUES (?, ?, ?, ?, 'paciente')",
+            ("Paciente legado", "paciente-legado", "legado@email.test", generate_password_hash("Senha-legado-123")),
+        )
+        patient_user_id = cursor.lastrowid
+        cursor = conn.execute("INSERT INTO pacientes (usuario_id) VALUES (?)", (patient_user_id,))
+        patient_id = cursor.lastrowid
+        cursor = conn.execute(
+            "INSERT INTO exames (paciente_id, tipo, data_exame, descricao, laudo) VALUES (?, ?, ?, ?, ?)",
+            (patient_id, "Exame legado", "2026-10-08", "Descrição legado", "Laudo legado"),
+        )
+        exam_id = cursor.lastrowid
+        conn.execute(
+            "INSERT INTO laudos (exame_id, conteudo) VALUES (?, ?)",
+            (exam_id, "Conteúdo legado"),
+        )
+        conn.commit()
+        conn.close()
+
+        init_db(self.app)
+
+        conn = get_connection(self.app)
+        exam = conn.execute(
+            "SELECT laudo, laudo_cifrado, descricao, descricao_cifrada FROM exames WHERE id = ?",
+            (exam_id,),
+        ).fetchone()
+        report = conn.execute(
+            "SELECT conteudo, conteudo_cifrado FROM laudos WHERE exame_id = ?",
+            (exam_id,),
+        ).fetchone()
+        conn.close()
+        cipher = Fernet(self.app.config["FILE_ENCRYPTION_KEY"])
+        self.assertIsNone(exam[0])
+        self.assertIsNone(exam[2])
+        self.assertEqual(cipher.decrypt(exam[1]).decode(), "Laudo legado")
+        self.assertEqual(cipher.decrypt(exam[3]).decode(), "Descrição legado")
+        self.assertEqual(report[0], "")
+        self.assertEqual(cipher.decrypt(report[1]).decode(), "Conteúdo legado")
 
     def test_patient_profile_tcle_and_family_access_require_consent(self):
         self.criar_conta("Ana", "ana", "ana@email.com")

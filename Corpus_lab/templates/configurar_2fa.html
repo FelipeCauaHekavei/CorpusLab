@@ -8,6 +8,7 @@
 <body>
     <div class="card">
         <h1>Autenticação em duas etapas</h1>
+        <!-- TOTP é confirmado no próprio formulário; e-mail/SMS exigem envio e confirmação. -->
         {% with messages = get_flashed_messages() %}
             {% if messages %}
                 <ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>

@@ -1,5 +1,30 @@
+"""Conexões, criação do schema e migrações do banco SQLite."""
+
+import base64
+import hashlib
 import os
 import sqlite3
+
+from cryptography.fernet import Fernet
+
+
+def _clinical_fernet(app=None):
+    configured_key = (
+        app.config.get("FILE_ENCRYPTION_KEY")
+        if app is not None
+        else os.environ.get("CORPUSLAB_FILE_ENCRYPTION_KEY")
+    )
+    if configured_key:
+        key = configured_key.encode() if isinstance(configured_key, str) else configured_key
+    else:
+        # Mantém a mesma chave entre a migração do banco e o uso normal da aplicação.
+        secret_key = (
+            app.config.get("SECRET_KEY")
+            if app is not None
+            else os.environ.get("CORPUSLAB_SECRET_KEY", "chave-local-nao-usar-em-producao")
+        )
+        key = base64.urlsafe_b64encode(hashlib.sha256(str(secret_key).encode()).digest())
+    return Fernet(key)
 
 
 def get_database_path(app=None):
@@ -22,6 +47,7 @@ def get_connection(app=None):
 
 
 def init_db(app=None):
+    """Cria tabelas ausentes e migra colunas legadas de forma repetível."""
     conn = get_connection(app)
     cursor = conn.cursor()
     cursor.execute(
@@ -120,6 +146,16 @@ def init_db(app=None):
     )
     cursor.execute(
         """
+        CREATE TABLE IF NOT EXISTS codigos_acesso_familiar (
+            paciente_usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+            codigo_hash TEXT NOT NULL UNIQUE,
+            versao TEXT NOT NULL,
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    cursor.execute(
+        """
         CREATE TABLE IF NOT EXISTS paciente_responsavel (
             paciente_id INTEGER NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
             responsavel_id INTEGER NOT NULL REFERENCES responsaveis(id) ON DELETE CASCADE,
@@ -203,6 +239,9 @@ def init_db(app=None):
             arquivo_cifrado BLOB,
             hash_arquivo TEXT,
             laudo TEXT,
+            laudo_cifrado BLOB,
+            descricao_cifrada BLOB,
+            confidencial INTEGER NOT NULL DEFAULT 0,
             laudo_profissional_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
             status TEXT NOT NULL DEFAULT 'disponivel',
             prontuario_url TEXT,
@@ -212,24 +251,62 @@ def init_db(app=None):
         """
     )
     colunas_exames = {linha[1] for linha in cursor.execute("PRAGMA table_info(exames)")}
-    if "status" not in colunas_exames:
-        cursor.execute("ALTER TABLE exames ADD COLUMN status TEXT NOT NULL DEFAULT 'disponivel'")
+    for nome, definicao in (
+        ("status", "TEXT NOT NULL DEFAULT 'disponivel'"),
+        ("laudo_cifrado", "BLOB"),
+        ("descricao_cifrada", "BLOB"),
+        ("confidencial", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if nome not in colunas_exames:
+            cursor.execute(f"ALTER TABLE exames ADD COLUMN {nome} {definicao}")
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS laudos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             exame_id INTEGER NOT NULL UNIQUE REFERENCES exames(id) ON DELETE CASCADE,
-            conteudo TEXT NOT NULL,
+            conteudo TEXT NOT NULL DEFAULT '',
+            conteudo_cifrado BLOB,
             data_emissao TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             medico_responsavel_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
         )
         """
     )
+    colunas_laudos = {linha[1] for linha in cursor.execute("PRAGMA table_info(laudos)")}
+    if "conteudo_cifrado" not in colunas_laudos:
+        cursor.execute("ALTER TABLE laudos ADD COLUMN conteudo_cifrado BLOB")
     cursor.execute(
         """INSERT OR IGNORE INTO laudos (exame_id, conteudo, medico_responsavel_id)
            SELECT id, laudo, laudo_profissional_id FROM exames
            WHERE laudo IS NOT NULL AND trim(laudo) != ''"""
     )
+    legacy_exam_text = cursor.execute(
+        """SELECT id, laudo, descricao FROM exames
+           WHERE (laudo IS NOT NULL AND trim(laudo) != '' AND laudo_cifrado IS NULL)
+              OR (descricao IS NOT NULL AND trim(descricao) != '' AND descricao_cifrada IS NULL)"""
+    ).fetchall()
+    legacy_report_text = cursor.execute(
+        """SELECT id, conteudo FROM laudos
+           WHERE conteudo IS NOT NULL AND trim(conteudo) != '' AND conteudo_cifrado IS NULL"""
+    ).fetchall()
+    if legacy_exam_text or legacy_report_text:
+        cipher = _clinical_fernet(app)
+        # Cifra os dados antigos e remove o texto aberto das colunas legadas.
+        for exam_id, report, description in legacy_exam_text:
+            if report:
+                cursor.execute(
+                    "UPDATE exames SET laudo_cifrado = ?, laudo = NULL WHERE id = ?",
+                    (cipher.encrypt(report.encode("utf-8")), exam_id),
+                )
+            if description:
+                cursor.execute(
+                    "UPDATE exames SET descricao_cifrada = ?, descricao = NULL WHERE id = ?",
+                    (cipher.encrypt(description.encode("utf-8")), exam_id),
+                )
+        for report_id, content in legacy_report_text:
+            cursor.execute(
+                "UPDATE laudos SET conteudo_cifrado = ?, conteudo = '' WHERE id = ?",
+                (cipher.encrypt(content.encode("utf-8")), report_id),
+            )
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS compartilhamentos (

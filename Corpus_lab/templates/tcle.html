@@ -14,6 +14,7 @@
         <section class="card">
             <h2>Uso e compartilhamento de dados</h2>
             <p>Autorizo o tratamento e o compartilhamento dos meus dados clínicos somente com pessoas e profissionais que eu autorizar no CorpusLab. Posso revogar acessos a qualquer momento.</p>
+            <!-- Após o aceite, o formulário é substituído pelo registro já assinado. -->
             {% if tcle %}
                 <p><strong>Status:</strong> Assinado em {{ tcle.data_assinatura }}.</p>
                 <p><strong>Assinatura registrada:</strong> {{ tcle.assinatura_digital }}</p>

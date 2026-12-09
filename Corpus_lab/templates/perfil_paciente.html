@@ -9,9 +9,10 @@
 <body>
     <main class="content">
         <p><a href="{{ url_for('dashboard') }}">Voltar ao painel</a> · <a href="{{ url_for('clinical.sign_tcle') }}">Consentimento TCLE</a></p>
-        <div class="heading"><div><div class="eyebrow">PACIENTE · DADOS CLÍNICOS</div><h1>Meu perfil clínico</h1><p>Você controla estas informações e quem pode consultá-las.</p></div></div>
+        <div class="heading"><div><div class="eyebrow">PACIENTE · DADOS CLÍNICOS</div>        <h1>Meu perfil clínico</h1><p>Você controla estas informações e o código que autoriza o acesso familiar.</p></div></div>
         {% with messages = get_flashed_messages() %}{% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
         <section class="card">
+            <!-- Os campos clínicos são carregados e salvos pela rota com proteção no banco. -->
             <form method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label for="data_nascimento">Data de nascimento</label><input id="data_nascimento" type="date" name="data_nascimento" value="{{ paciente.data_nascimento or '' }}">
@@ -21,20 +22,12 @@
             </form>
         </section>
         <section class="card">
-            <h2>Acesso familiar ao perfil</h2>
-            <p class="sub">A autorização cobre apenas as informações exibidas no perfil. Cada exame exige compartilhamento separado.</p>
-            <form method="post" action="{{ url_for('clinical.authorize_family_access') }}">
+            <h2>Código de acesso familiar</h2>
+            <p class="sub">Gere um código e compartilhe-o somente com quem você autoriza. Gerar um novo código revoga imediatamente o anterior.</p>
+            <form method="post" action="{{ url_for('clinical.generate_patient_family_code') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label for="responsavel">Nome de usuário ou e-mail do familiar</label><input id="responsavel" name="responsavel" required>
-                <button class="btn outline" type="submit">Autorizar acesso clínico</button>
+                <button class="btn outline" type="submit">Gerar ou trocar código</button>
             </form>
-            {% if responsaveis %}<h3>Vínculos autorizados ou pendentes</h3>
-                {% for responsavel in responsaveis %}
-                    <div class="person"><div><strong>{{ responsavel.nome }}</strong><small>{{ responsavel.username }} · {{ 'Autorizado em ' ~ responsavel.consentido_em if responsavel.consentido_em else 'Pendente de consentimento' }}</small></div>
-                        {% if responsavel.consentido_em %}<form method="post" action="{{ url_for('clinical.revoke_family_access', responsible_id=responsavel.responsavel_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn outline small" type="submit">Revogar</button></form>{% endif %}
-                    </div>
-                {% endfor %}
-            {% endif %}
         </section>
     </main>
 </body>

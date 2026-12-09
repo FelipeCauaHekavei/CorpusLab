@@ -13,7 +13,7 @@
             <div>
                 <div class="eyebrow">ADMINISTRAÇÃO · SUPORTE</div>
                 <h1>Administração e suporte</h1>
-                <p>Gerencie contas administrativas sem consultar dados clínicos ou pessoais de pacientes.</p>
+                <p>Gerencie usuários sem consultar prontuários ou arquivos clínicos. Códigos familiares são gerados pelo próprio paciente.</p>
             </div>
         </div>
 
@@ -21,10 +21,12 @@
             {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
         {% endwith %}
 
+        <!-- Esta área administrativa trata contas, sem renderizar conteúdo clínico. -->
         <section class="card privacy">
             <h2>Acesso protegido</h2>
-            <p>Esta área não permite consultar pacientes, prontuários, exames ou relatórios com dados pessoais.</p>
+            <p>O gerenciamento administrativo não expõe prontuários, laudos ou arquivos médicos.</p>
             <p>Administradores ativos: <strong>{{ admin_count }}</strong></p>
+            <p><a class="btn primary" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários</a></p>
         </section>
 
         <section class="card">

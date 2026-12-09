@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | Editar usuário</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('clinical.manage_users') }}">Voltar aos usuários</a></p>
+        <div class="heading"><div><div class="eyebrow">ADMINISTRAÇÃO · PERFIL DO USUÁRIO</div><h1>{{ usuario.nome }}</h1><p>Edite os dados básicos da conta; dados clínicos não são exibidos nesta área.</p></div></div>
+        {% with messages = get_flashed_messages() %}{% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
+        <section class="card narrow">
+            <!-- O formulário altera dados cadastrais, não o histórico clínico da pessoa. -->
+            <p><strong>Perfil:</strong> {{ usuario.tipo_conta }} · <strong>Status:</strong> {{ 'Ativa' if usuario.ativo else 'Suspensa' }}</p>
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="nome">Nome</label><input id="nome" name="nome" value="{{ usuario.nome }}" maxlength="100" required>
+                <label for="username">Nome de usuário</label><input id="username" name="username" value="{{ usuario.username }}" pattern="[A-Za-z0-9_.-]{3,32}" required>
+                <label for="email">E-mail</label><input id="email" name="email" type="email" value="{{ usuario.email }}" required>
+                <label for="telefone">Telefone</label><input id="telefone" name="telefone" type="tel" value="{{ usuario.telefone or '' }}">
+                <button class="btn primary" type="submit">Salvar informações</button>
+            </form>
+        </section>
+    </main>
+</body>
+</html>

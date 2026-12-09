@@ -1,8 +1,11 @@
+"""Carrega configurações do ambiente para a aplicação."""
+
 import os
 
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# O .env facilita o desenvolvimento, sem sobrescrever variáveis já exportadas no processo.
 load_dotenv(os.path.join(BASE_DIR, "..", ".env"))
 
 SECRET_KEY = os.environ.get("CORPUSLAB_SECRET_KEY", "chave-local-nao-usar-em-producao")

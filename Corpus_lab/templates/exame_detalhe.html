@@ -16,6 +16,8 @@
             <div class="eyebrow">EXAME · {{ exame.data_exame }}</div>
             <h1>{{ exame.tipo }}</h1>
             <p>{{ exame.descricao or 'Sem descrição adicional.' }}</p>
+            <!-- O aviso reflete o sigilo definido para o registro; autorização é aplicada no backend. -->
+            {% if exame.confidencial %}<p><strong>Laudo sigiloso:</strong> visível apenas ao paciente e ao profissional autor.</p>{% endif %}
             <p><strong>Status:</strong> {{ exame.status|replace('_', ' ')|title }}</p>
             <p><strong>Paciente:</strong> {{ exame.paciente_nome }} · <strong>Profissional:</strong> {{ exame.profissional_nome or 'Não informado' }}</p>
             {% if exame.nome_arquivo %}
@@ -33,22 +35,12 @@
 
         {% if is_owner %}
             <section class="card">
-                <h2>Compartilhar com familiar/responsável</h2>
-                <p class="sub">O compartilhamento exige seu consentimento. Você pode revogar o acesso a qualquer momento.</p>
-                <form method="post" action="{{ url_for('clinical.share_exam', exam_id=exame.id) }}">
+                <h2>Acesso familiar por código</h2>
+                <p class="sub">O código permite consultar os exames não sigilosos desta conta. Gerar outro código revoga o anterior.</p>
+                <form method="post" action="{{ url_for('clinical.generate_patient_family_code') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <label for="responsavel">Usuário ou e-mail do familiar</label><input id="responsavel" name="responsavel" required>
-                    <label><input type="checkbox" name="pode_visualizar" required> Permitir visualização</label>
-                    <label><input type="checkbox" name="pode_baixar"> Permitir download</label>
-                    <button class="btn primary" type="submit">Autorizar compartilhamento</button>
+                    <button class="btn primary" type="submit">Gerar ou trocar código familiar</button>
                 </form>
-                {% if compartilhamentos %}<h3>Acessos autorizados</h3>
-                    {% for compartilhamento in compartilhamentos %}
-                        <div class="person"><div><strong>{{ compartilhamento.nome }}</strong><small>{{ compartilhamento.username }} · Visualizar: {{ 'sim' if compartilhamento.pode_visualizar else 'não' }} · Baixar: {{ 'sim' if compartilhamento.pode_baixar else 'não' }}</small></div>
-                            <form method="post" action="{{ url_for('clinical.revoke_share', exam_id=exame.id, share_id=compartilhamento.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn outline small" type="submit">Revogar</button></form>
-                        </div>
-                    {% endfor %}
-                {% endif %}
             </section>
         {% endif %}
 
@@ -64,9 +56,13 @@
             </section>
             <section class="card">
                 <h2>Anexar ou atualizar laudo</h2>
+                <!-- A opção de sigilo acompanha o laudo e controla também o acesso familiar. -->
                 <form method="post" action="{{ url_for('clinical.attach_report', exam_id=exame.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <label for="laudo">Laudo médico</label><textarea id="laudo" name="laudo" maxlength="12000" required>{{ exame.laudo or '' }}</textarea>
+                    <p class="sub">Laudos sigilosos ficam disponíveis apenas ao paciente e ao profissional autor; familiares não recebem notificações.</p>
+                    <input type="hidden" name="confidencial" value="0">
+                    <label><input type="checkbox" name="confidencial" value="1" {{ 'checked' if exame.confidencial }}> Marcar laudo como sigiloso</label>
                     <button class="btn primary" type="submit">Salvar laudo</button>
                 </form>
             </section>

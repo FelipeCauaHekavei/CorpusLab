@@ -32,7 +32,30 @@
             </form>
         </section>
 
-        {% if identidade.role == 'profissional' %}
+        <!-- Os formulários de envio variam por perfil e são validados novamente na rota. -->
+        {% if identidade.role == 'paciente' %}
+            <!-- A consulta lista somente registros autorizados pelos filtros do servidor. -->
+            <section class="card">
+                <h2>Anexar exame ao meu histórico</h2>
+                <p class="sub">Você pode enviar um exame próprio; o arquivo será armazenado com criptografia.</p>
+                <form method="post" enctype="multipart/form-data" action="{{ url_for('clinical.exam_list') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="upload_tipo_paciente">Tipo do exame</label><input id="upload_tipo_paciente" name="tipo" maxlength="100" required>
+                    <label for="data_exame_paciente">Data do exame</label><input id="data_exame_paciente" name="data_exame" type="date" required>
+                    <label for="descricao_paciente">Descrição</label><textarea id="descricao_paciente" name="descricao" maxlength="2000"></textarea>
+                    <label for="laudo_paciente">Laudo ou observação (opcional)</label><textarea id="laudo_paciente" name="laudo" maxlength="12000"></textarea>
+                    <input type="hidden" name="confidencial" value="0">
+                    <label><input type="checkbox" name="confidencial" value="1"> Marcar como sigiloso (não ficará visível para familiares)</label>
+                    <label for="profissional_responsavel_id">Profissional responsável autorizado (opcional)</label>
+                    <select id="profissional_responsavel_id" name="profissional_responsavel_id">
+                        <option value="">Somente eu poderei acessar</option>
+                        {% for profissional in profissionais_responsaveis %}<option value="{{ profissional.id }}">{{ profissional.nome }}</option>{% endfor %}
+                    </select>
+                    <label for="arquivo_paciente">Arquivo PDF ou imagem (máximo 16 MB)</label><input id="arquivo_paciente" name="arquivo" type="file" accept="application/pdf,image/png,image/jpeg" required>
+                    <button class="btn primary" type="submit">Anexar exame</button>
+                </form>
+            </section>
+        {% elif identidade.role == 'profissional' %}
             <section class="card">
                 <h2>Adicionar exame</h2>
                 <form method="post" enctype="multipart/form-data" action="{{ url_for('clinical.exam_list') }}">
@@ -44,6 +67,9 @@
                     <label for="upload_tipo">Tipo do exame</label><input id="upload_tipo" name="tipo" maxlength="100" required>
                     <label for="data_exame">Data do exame</label><input id="data_exame" name="data_exame" type="date" required>
                     <label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="2000"></textarea>
+                    <label for="laudo_profissional">Laudo ou observação clínica (opcional)</label><textarea id="laudo_profissional" name="laudo" maxlength="12000"></textarea>
+                    <input type="hidden" name="confidencial" value="0">
+                    <label><input type="checkbox" name="confidencial" value="1"> Marcar como sigiloso (somente paciente e profissional autor poderão acessar)</label>
                     <label for="prontuario_url">Link do prontuário eletrônico (HTTPS)</label><input id="prontuario_url" name="prontuario_url" type="url">
                     <label for="arquivo">Arquivo PDF ou imagem (máximo 16 MB)</label><input id="arquivo" name="arquivo" type="file" accept="application/pdf,image/png,image/jpeg" required>
                     <button class="btn primary" type="submit">Enviar exame</button>
@@ -59,7 +85,7 @@
                     <tbody>
                     {% for exame in exames %}
                         <tr>
-                            <td><strong>{{ exame.tipo }}</strong><br><small>{{ exame.descricao or exame.nome_arquivo or 'Sem descrição' }}</small></td>
+                            <td><strong>{{ exame.tipo }}</strong>{% if exame.confidencial %}<br><small>Sigiloso</small>{% endif %}<br><small>{{ exame.descricao or exame.nome_arquivo or 'Sem descrição' }}</small></td>
                             <td>{{ exame.paciente_nome }}</td>
                             <td>{{ exame.data_exame }}</td>
                             <td>{{ exame.profissional_nome or 'Não informado' }}</td>

@@ -77,8 +77,28 @@
 
                 <section class="card" aria-labelledby="acompanhamento-title">
                     <h2 id="acompanhamento-title">Informações do acompanhamento</h2>
-                    <p class="sub">As atualizações serão exibidas aqui quando disponibilizadas pela equipe responsável.</p>
-                    <div class="empty">Ainda não há atualizações clínicas ou exames disponíveis para esta conta.</div>
+                    <p class="sub">Consulte seus exames e laudos ou anexe documentos ao seu histórico.</p>
+                    <!-- A lista resumida é preparada pela rota; o detalhe aplica as permissões do exame. -->
+                    {% if exames_recentes %}
+                        <div class="table-wrap"><table class="table"><thead><tr><th>Exame</th><th>Data</th><th>Laudo</th><th></th></tr></thead><tbody>
+                        {% for exame in exames_recentes %}
+                            <tr><td><strong>{{ exame.tipo }}</strong><br><small>{{ exame.descricao or 'Sem descrição' }}</small></td><td>{{ exame.data_exame }}</td><td>{{ 'Disponível' if exame.laudo else 'Não anexado' }}</td><td><a href="{{ url_for('clinical.exam_detail', exam_id=exame.id) }}">Abrir</a></td></tr>
+                        {% endfor %}
+                        </tbody></table></div>
+                    {% else %}
+                        <div class="empty">Ainda não há exames registrados.</div>
+                    {% endif %}
+                    <p><a class="btn primary small" href="{{ url_for('clinical.exam_list') }}">Ver todos os exames</a></p>
+                </section>
+
+                <section class="card">
+                    <h2>Acesso familiar por código</h2>
+                    <p class="sub">Compartilhe um código com quem você autoriza para que possa consultar seus exames e laudos. A criação de um novo código invalida o anterior.</p>
+                    <!-- Um novo código substitui e revoga o anterior no servidor. -->
+                    <form method="post" action="{{ url_for('clinical.generate_patient_family_code') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn outline" type="submit">Gerar ou trocar código familiar</button>
+                    </form>
                 </section>
 
                 <section class="card privacy" aria-labelledby="seguranca-title">

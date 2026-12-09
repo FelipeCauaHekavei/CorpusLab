@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+    <!-- Reúne eventos de auditoria e permissões de compartilhamento para consulta. -->
     <main class="content">
         <p><a href="{{ url_for('admin') }}">Voltar à administração</a> · <a href="{{ url_for('clinical.manage_users') }}">Usuários</a> · <a href="{{ url_for('clinical.access_report', formato='csv', inicio=request.args.get('inicio', ''), fim=request.args.get('fim', '')) }}">Baixar CSV</a> · <a href="{{ url_for('clinical.access_report', formato='pdf', inicio=request.args.get('inicio', ''), fim=request.args.get('fim', '')) }}">Baixar PDF</a></p>
         <div class="heading"><div><div class="eyebrow">ADMINISTRAÇÃO</div><h1>Auditoria de acesso e compartilhamentos</h1><p>Registros recentes de acessos e alterações de permissões.</p></div></div>

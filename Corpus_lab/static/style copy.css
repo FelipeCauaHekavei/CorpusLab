@@ -1113,6 +1113,7 @@ textarea {
    RESPONSIVIDADE - TABLET
 ========================= */
 
+/* Em telas médias, o menu lateral recolhe e os cartões passam a uma coluna. */
 @media (max-width: 950px) {
 
     .sidebar {
@@ -1159,6 +1160,7 @@ textarea {
    RESPONSIVIDADE - CELULAR
 ========================= */
 
+/* Em telas estreitas, reduz o espaçamento e simplifica a tabela para caber na tela. */
 @media (max-width: 650px) {
 
     .topbar {

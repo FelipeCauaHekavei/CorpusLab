@@ -1,3 +1,5 @@
+"""Inicializa a aplicação Flask e reúne os fluxos de conta e autenticação."""
+
 import base64
 import hashlib
 import hmac
@@ -25,7 +27,7 @@ try:
     )
     from .database.database import get_connection, init_db
     from .database.models import Autenticacao2FA, Usuario
-    from .clinical import clinical
+    from .clinical import _decrypt_clinical_text, _issue_family_code, clinical
 except ImportError:
     from config import (
         DATABASE, SECRET_KEY, EMAIL_HOST, EMAIL_PORT, EMAIL_USERNAME,
@@ -35,7 +37,7 @@ except ImportError:
     )
     from database.database import get_connection, init_db
     from database.models import Autenticacao2FA, Usuario
-    from clinical import clinical
+    from clinical import _decrypt_clinical_text, _issue_family_code, clinical
 
 
 def _send_email(app, destination, message):
@@ -104,6 +106,7 @@ def _issue_2fa_code(app, user_id, channel):
     generated_codes = []
     challenge.enviar_codigo(recipient, lambda _recipient, code: generated_codes.append(code))
     code = generated_codes[0]
+    # O banco guarda somente o hash; o código em texto puro segue pelo canal escolhido.
     conn.execute(
         "INSERT OR REPLACE INTO codigos_2fa (usuario_id, codigo_hash, canal, expira_em, tentativas) "
         "VALUES (?, ?, ?, ?, 0)",
@@ -139,6 +142,7 @@ def _verify_2fa_code(conn, user_id, code):
 
 
 def create_app(test_config=None):
+    """Cria e configura uma instância Flask, permitindo configuração isolada em testes."""
     app = Flask(__name__)
     app.config.from_mapping(
         SECRET_KEY=SECRET_KEY,
@@ -215,6 +219,7 @@ def create_app(test_config=None):
             return None
         if request.endpoint == "clinical.hospital_sync":
             return None
+        # A API hospitalar usa autenticação Bearer; as rotas do navegador usam token CSRF.
         esperado = session.get("_csrf_token")
         recebido = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token")
         if not esperado or not recebido or not hmac.compare_digest(esperado, recebido):
@@ -241,7 +246,9 @@ def create_app(test_config=None):
         if role == "admin":
             return redirect(url_for("admin"))
         if role == "responsavel":
-            return redirect(url_for("clinical.family_dashboard"))
+            session.clear()
+            flash("O acesso familiar agora é feito na página inicial com o código do paciente.")
+            return redirect(url_for("home"))
         if role == "profissional":
             return redirect(url_for("clinical.professional_dashboard"))
         return redirect(url_for("dashboard"))
@@ -259,24 +266,14 @@ def create_app(test_config=None):
                 "INSERT INTO pacientes (usuario_id, data_nascimento) VALUES (?, ?)",
                 (usuario_id, dados["data_nascimento"]),
             )
+            family_code = _issue_family_code(conn, usuario_id)
         else:
-            conn.execute("INSERT INTO responsaveis (usuario_id) VALUES (?)", (usuario_id,))
-            paciente_id = dados["paciente_id"]
-            if paciente_id:
-                if not paciente_id.isdigit():
-                    raise ValueError("Identificador de paciente inválido")
-                conn.execute(
-                    "INSERT INTO paciente_responsavel (paciente_id, responsavel_id, parentesco) "
-                    "SELECT ?, id, ? FROM responsaveis WHERE usuario_id = ?",
-                    (int(paciente_id), dados["parentesco"], usuario_id),
-                )
-                if conn.execute("SELECT changes()").fetchone()[0] == 0:
-                    raise ValueError("Paciente não encontrado")
+            raise ValueError("Cadastros familiares são feitos por código de acesso.")
         conn.execute(
             "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'cadastro.criado', ?, ?)",
             (usuario_id, f'{{"tipo_conta": "{dados["tipo_conta"]}"}}', request.remote_addr),
         )
-        return usuario_id
+        return family_code
 
     @app.route("/")
     def home():
@@ -299,7 +296,7 @@ def create_app(test_config=None):
             paciente_id = request.form.get("paciente_id", "").strip()
             parentesco = request.form.get("parentesco", "").strip() or None
 
-            if tipo_conta not in ("paciente", "responsavel"):
+            if tipo_conta != "paciente":
                 flash("Selecione um tipo de cadastro válido.")
                 return redirect(url_for("cadastro"))
             try:
@@ -340,14 +337,15 @@ def create_app(test_config=None):
                     return redirect(url_for("cadastro"))
                 password_hash = generate_password_hash(senha)
                 if not app.config["EMAIL_VERIFICATION_REQUIRED"]:
-                    persistir_cadastro(conn, {
+                    family_code = persistir_cadastro(conn, {
                         "nome": nome, "email": email, "senha_hash": password_hash, "username": username,
                         "telefone": telefone, "tipo_conta": tipo_conta, "data_nascimento": data_nascimento,
                         "paciente_id": paciente_id, "parentesco": parentesco,
                     })
                     conn.commit()
                     conn.close()
-                    flash("Cadastro realizado com sucesso! Faça login.")
+                    flash(f"Cadastro realizado. Código familiar inicial (copie agora): {family_code}")
+                    flash("Faça login para continuar.")
                     return redirect(url_for("login"))
 
                 codigo = f"{secrets.randbelow(1_000_000):06d}"
@@ -428,7 +426,7 @@ def create_app(test_config=None):
                 "paciente_id": pending[7] or "", "parentesco": pending[8],
             }
             try:
-                persistir_cadastro(conn, dados)
+                family_code = persistir_cadastro(conn, dados)
                 conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
                 conn.commit()
             except (sqlite3.IntegrityError, ValueError) as erro:
@@ -437,7 +435,8 @@ def create_app(test_config=None):
                 flash(str(erro) if isinstance(erro, ValueError) else "Este e-mail ou nome de usuário já está cadastrado.")
                 return redirect(url_for("cadastro"))
             conn.close()
-            flash("E-mail confirmado e cadastro concluído. Faça login.")
+            flash(f"E-mail confirmado. Código familiar inicial (copie agora): {family_code}")
+            flash("Faça login para continuar.")
             return redirect(url_for("login"))
         return render_template("verificar_email.html", email=email)
 
@@ -675,6 +674,7 @@ def create_app(test_config=None):
                         conn.execute("DELETE FROM codigos_recuperacao WHERE usuario_id = ?", (usuario[0],))
                         conn.commit()
             conn.close()
+            # A resposta não revela se o identificador corresponde a uma conta.
             flash("Se os dados corresponderem a uma conta e o canal estiver configurado, enviaremos um código.")
             return redirect(url_for("redefinir_senha"))
         return render_template("recuperar_senha.html")
@@ -721,18 +721,43 @@ def create_app(test_config=None):
             return redirect(url_for("login"))
         conn = get_connection(app)
         conta = conn.execute("SELECT tipo_conta, totp_ativo FROM usuarios WHERE id = ?", (session["user_id"],)).fetchone()
+        exames_recentes = []
+        if conta and conta[0] == "paciente":
+            exames_recentes = conn.execute(
+                """SELECT e.id, e.tipo, e.descricao_cifrada, e.data_exame, e.laudo_cifrado
+                   FROM exames e JOIN pacientes p ON p.id = e.paciente_id
+                   WHERE p.usuario_id = ? ORDER BY e.data_exame DESC, e.id DESC LIMIT 5""",
+                (session["user_id"],),
+            ).fetchall()
+            exames_recentes = [
+                {
+                    "id": exam[0],
+                    "tipo": exam[1],
+                    "descricao": _decrypt_clinical_text(exam[2]),
+                    "data_exame": exam[3],
+                    "laudo": _decrypt_clinical_text(exam[4]),
+                }
+                for exam in exames_recentes
+            ]
         conn.close()
+        if not conta:
+            session.clear()
+            return redirect(url_for("login"))
         if conta[0] == "admin":
             return redirect(url_for("admin"))
         if conta[0] == "responsavel":
-            return redirect(url_for("clinical.family_dashboard"))
+            session.clear()
+            flash("O acesso familiar agora é feito na página inicial com o código do paciente.")
+            return redirect(url_for("home"))
         if conta[0] == "profissional":
             return redirect(url_for("clinical.professional_dashboard"))
         if conta[0] == "paciente":
+            # O painel descriptografa os textos somente para o próprio paciente.
             return render_template(
                 "dashboard_paciente.html",
                 nome=session["user_name"],
                 totp_ativo=bool(conta[1]),
+                exames_recentes=exames_recentes,
             )
         return render_template("dashboard.html", nome=session["user_name"], tipo_conta=conta[0], totp_ativo=bool(conta[1]))
 

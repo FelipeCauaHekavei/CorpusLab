@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+    <!-- Mostra dados clínicos autorizados no fluxo familiar legado. -->
     <main class="content">
         <p><a href="{{ url_for('clinical.family_dashboard') }}">Voltar à área da família</a></p>
         <div class="heading"><div><div class="eyebrow">ACESSO CLÍNICO CONSENTIDO</div><h1>{{ paciente.nome }}</h1><p>{{ paciente.parentesco or 'Parentesco não informado' }}</p></div></div>

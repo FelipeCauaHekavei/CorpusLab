@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corpus Lab | {{ exame.tipo }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="content">
+        <p><a href="{{ url_for('clinical.family_dashboard') }}">Voltar aos exames</a></p>
+        <section class="card">
+            <div class="eyebrow">EXAME · {{ exame.data_exame }}</div>
+            <h1>{{ exame.tipo }}</h1>
+            <h2>Descrição</h2>
+            <p class="clinical">{{ exame.descricao or 'Nenhuma descrição adicional foi registrada.' }}</p>
+            <p><strong>Profissional responsável:</strong> {{ exame.laudo_medico_nome or exame.profissional_nome or 'Documento anexado pelo paciente' }}</p>
+            <!-- Arquivos e laudos aparecem apenas quando o backend autoriza este acesso. -->
+            {% if exame.laudo %}
+                <h2>Laudo ou observação clínica</h2>
+                <p><small>Emitido em {{ exame.laudo_data_emissao or 'data não registrada' }}</small></p>
+                <div class="clinical"><p>{{ exame.laudo }}</p></div>
+            {% endif %}
+            {% if exame.nome_arquivo %}
+                <h2>Documento anexado</h2>
+                {% if exame.mime_type == 'application/pdf' %}
+                    <iframe title="Documento do exame" src="{{ url_for('clinical.family_exam_file', exam_id=exame.id) }}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:10px"></iframe>
+                {% elif exame.mime_type in ['image/png', 'image/jpeg'] %}
+                    <img src="{{ url_for('clinical.family_exam_file', exam_id=exame.id) }}" alt="{{ exame.tipo }}" style="display:block;max-width:100%;max-height:70vh;margin:24px auto;object-fit:contain">
+                {% endif %}
+                <p><a class="btn primary" href="{{ url_for('clinical.family_exam_download', exam_id=exame.id) }}">Baixar documento</a></p>
+            {% else %}
+                <p class="empty">Nenhum arquivo foi anexado a este registro.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -15,6 +15,7 @@
         <p class="register-eyebrow">CONFIRMAÇÃO DE E-MAIL</p>
         <h1>Confira sua caixa postal</h1>
         <p class="register-subtitle">Enviamos um código para <strong>{{ email }}</strong>. Ele expira em 10 minutos.</p>
+        <!-- O endereço é mantido no formulário para concluir a ativação da conta pendente. -->
         {% with messages = get_flashed_messages() %}
             {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
         {% endwith %}

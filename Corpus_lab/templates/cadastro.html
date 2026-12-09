@@ -18,8 +18,9 @@
 
         <p class="register-eyebrow">CADASTRO SEGURO</p>
         <h1>Crie seu acesso</h1>
-        <p class="register-subtitle">Confirme seu e-mail para ativar o acesso ao acompanhamento.</p>
+        <p class="register-subtitle">Confirme seu e-mail para ativar o acompanhamento. Um código familiar será criado para sua conta.</p>
 
+        <!-- O cadastro cria a conta do paciente; familiares usam o código compartilhado. -->
         {% with messages = get_flashed_messages() %}
             {% if messages %}
                 <ul class="messages">
@@ -32,12 +33,6 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="nome">Nome completo</label>
             <input id="nome" name="nome" type="text" autocomplete="name" required>
-
-            <label for="tipo_conta">Tipo de perfil</label>
-            <select id="tipo_conta" name="tipo_conta" required>
-                <option value="paciente">Paciente</option>
-                <option value="responsavel">Familiar ou responsável</option>
-            </select>
 
             <label for="username">Nome de usuário</label>
             <input id="username" name="username" type="text" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" required>

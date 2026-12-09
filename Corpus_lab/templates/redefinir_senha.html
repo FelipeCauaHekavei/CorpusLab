@@ -20,6 +20,7 @@
         <h1>Defina uma nova senha</h1>
         <p class="register-subtitle">Use o mesmo identificador informado ao solicitar o código.</p>
 
+        <!-- O código e o identificador são verificados juntos antes de salvar a nova senha. -->
         {% with messages = get_flashed_messages() %}
             {% if messages %}
                 <ul class="messages">

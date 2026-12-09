@@ -20,6 +20,7 @@
         <h1>Recuperar senha</h1>
         <p class="register-subtitle">Informe seu usuário, e-mail ou celular e escolha onde receber o código. Ele expira em 10 minutos.</p>
 
+        <!-- O servidor mantém a resposta uniforme para não revelar se a conta existe. -->
         {% with messages = get_flashed_messages() %}
             {% if messages %}
                 <ul class="messages">

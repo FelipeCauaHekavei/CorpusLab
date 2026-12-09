@@ -8,6 +8,7 @@
 <body>
     <div class="card">
         <h1>Verificação em duas etapas</h1>
+        <!-- A instrução muda conforme o método configurado para a conta. -->
         {% with messages = get_flashed_messages() %}
             {% if messages %}
                 <ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>
