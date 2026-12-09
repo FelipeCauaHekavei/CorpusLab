@@ -5,7 +5,7 @@ Projeto de finalização de curso para facilitar o acesso seguro de pacientes, f
 ## Integrantes
 
 - Felipe Cauã Hekavei
-- Fernanda Umi Kitamura
+- Fernanda Yumi Kitamura
 - Luana Pontes
 
 ## O que o sistema faz
