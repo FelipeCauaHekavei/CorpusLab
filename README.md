@@ -1,5 +1,79 @@
 # CorpusLab
-Projeto de finalização de curso, sistema para acompanhantes e familiares terem acesso a informações de pacientes internados
+
+Projeto de finalização de curso para facilitar o acesso seguro de pacientes, familiares e profissionais de saúde a informações relacionadas a pacientes internados.
+
+## Integrantes
+
+- Felipe Cauã Hekavei
+- Fernanda Umi Kitamura
+- Luana Pontes
+
+## O que o sistema faz
+
+O CorpusLab é uma aplicação web que permite:
+
+- Gerenciar contas e perfis de pacientes, responsáveis e profissionais.
+- Registrar e consultar exames e laudos, com permissões diferentes conforme o perfil e o vínculo profissional.
+- Compartilhar com familiares exames não sigilosos, mediante consentimento do paciente.
+- Receber notificações e oferecer recuperação de senha e autenticação em dois fatores.
+- Integrar sistemas hospitalares por uma API de entrada autenticada.
+- Auditar acessos e proteger dados clínicos e arquivos com criptografia.
+
+## Tecnologias
+
+- **Python** e **Flask** para a aplicação web e suas rotas.
+- **SQLite** para armazenamento local dos dados.
+- **Jinja2**, **HTML** e **CSS** para as páginas e a interface.
+- **cryptography (Fernet)** para criptografia de dados clínicos e arquivos.
+- **ReportLab** e **Pillow** para gerar PDFs e tratar imagens de exames.
+- **pyotp** para autenticação TOTP.
+- **SMTP** e **Twilio** como integrações opcionais para e-mail e SMS.
+
+## Instalação e execução local
+
+### Pré-requisitos
+
+- Python 3.10 ou superior (recomendado: Python 3.12).
+- `pip`, incluído nas instalações atuais do Python.
+- Git, caso ainda não tenha o projeto no computador.
+
+### Passo a passo
+
+No terminal, a partir da pasta raiz do repositório:
+
+```sh
+# Opcional: clonar o repositório e entrar na pasta
+git clone https://github.com/FelipeCauaHekavei/CorpusLab.git
+cd CorpusLab
+
+# Criar e ativar um ambiente virtual
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Instalar as dependências
+python -m pip install --upgrade pip
+python -m pip install -r Corpus_lab/requirements.txt
+
+# Definir os dados do administrador inicial antes da primeira execução
+export CORPUSLAB_ADMIN_EMAIL="seu-email@exemplo.com"
+export CORPUSLAB_ADMIN_USERNAME="admin-principal"
+export CORPUSLAB_ADMIN_PASSWORD="defina-uma-senha-forte"
+
+# Iniciar a aplicação
+python -m Corpus_lab.app
+```
+
+Depois de iniciar, abra [http://localhost:5000](http://localhost:5000) no navegador. A aplicação inicializa o banco SQLite quando necessário. O administrador inicial é criado se a senha estiver configurada e ainda não existir uma conta para o e-mail informado.
+
+No Windows PowerShell, ative o ambiente com `.\.venv\Scripts\Activate.ps1` (use `python` no lugar de `python3`) e defina as variáveis com, por exemplo, `$env:CORPUSLAB_ADMIN_EMAIL = "seu-email@exemplo.com"`.
+
+Para executar os testes automatizados:
+
+```sh
+python -m unittest discover -s tests
+```
+
+SMTP e Twilio não são necessários para iniciar o servidor, mas devem ser configurados para habilitar o envio de e-mails/SMS, incluindo confirmação de cadastro e alguns métodos de autenticação. Consulte as seções abaixo antes de usar esses recursos ou implantar o sistema.
 
 ## Contas e segurança
 
