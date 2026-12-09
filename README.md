@@ -84,7 +84,7 @@ Configure o administrador principal antes de iniciar uma instalação nova:
 ```sh
 export CORPUSLAB_ADMIN_EMAIL="felipecauahekaveii@gmail.com"
 export CORPUSLAB_ADMIN_USERNAME="admin-principal"
-export CORPUSLAB_ADMIN_PASSWORD="uma-senha-forte-e-unica"
+export CORPUSLAB_ADMIN_PASSWORD=""
 ```
 
 O administrador é provisionado quando `CORPUSLAB_ADMIN_PASSWORD` está configurada e ainda não existe uma conta para o e-mail principal. Em uma instalação nova, o endereço principal padrão é `felipecauahekaveii@gmail.com`; `CORPUSLAB_ADMIN_EMAIL` pode defini-lo antes da primeira inicialização. Depois, o e-mail fica registrado no banco e só pode ser alterado no painel com um código enviado ao endereço principal atual. O SMTP precisa estar configurado para essa operação. Administradores podem gerenciar contas, mas não podem consultar prontuários, exames ou laudos pela aplicação. O cadastro público não aceita o e-mail principal vigente.
