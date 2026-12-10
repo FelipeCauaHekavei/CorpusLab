@@ -66,6 +66,18 @@ class AuthFlowTestCase(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def criar_conta(self, nome, username, email, tipo_conta="paciente", telefone=""):
+        if tipo_conta == "responsavel":
+            conn = get_connection(self.app)
+            cursor = conn.execute(
+                "INSERT INTO usuarios (nome, username, email, senha, telefone, tipo_conta) "
+                "VALUES (?, ?, ?, ?, ?, 'responsavel')",
+                (nome, username, email, generate_password_hash("Senha-teste-123"), telefone or None),
+            )
+            conn.execute("INSERT INTO responsaveis (usuario_id) VALUES (?)", (cursor.lastrowid,))
+            conn.commit()
+            conn.close()
+            return None
+
         return self.client.post(
             "/cadastro",
             data={
@@ -79,7 +91,7 @@ class AuthFlowTestCase(unittest.TestCase):
             },
         )
 
-    def enviar_exame(self, paciente_usuario_id=None, exam_type="Hemograma"):
+    def enviar_exame(self, paciente_usuario_id=None, exam_type="Hemograma", compartilhamento=None):
         data = {
             "tipo": exam_type,
             "data_exame": "2026-10-08",
@@ -88,6 +100,8 @@ class AuthFlowTestCase(unittest.TestCase):
         }
         if paciente_usuario_id:
             data["paciente_usuario_id"] = str(paciente_usuario_id)
+        if compartilhamento:
+            data["compartilhamento"] = compartilhamento
         return self.client.post("/exames", data=data, content_type="multipart/form-data")
 
     def criar_profissional_atribuido(self, paciente_usuario_id):
@@ -131,6 +145,27 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertIn(b"Painel do paciente", response.data)
         self.assertIn(b"Ol\xc3\xa1, Ana!", response.data)
         self.assertNotIn(b"Jo\xc3\xa3o Silva", response.data)
+
+    def test_session_is_ephemeral_and_invalidated_after_server_restart(self):
+        self.assertFalse(self.app.config["SESSION_PERMANENT"])
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        session_cookie = self.client.get_cookie("session")
+        self.assertIsNotNone(session_cookie)
+        self.assertIsNone(session_cookie.expires)
+
+        restarted_app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "teste",
+            "DATABASE": self.db_path,
+            "FILE_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+            "EMAIL_VERIFICATION_REQUIRED": False,
+        })
+        restarted_client = restarted_app.test_client()
+        restarted_client.set_cookie("session", session_cookie.value)
+        response = restarted_client.get("/dashboard")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.location)
 
     def test_registration_requires_valid_email_and_mailbox_confirmation(self):
         sent_messages = []
@@ -287,22 +322,52 @@ class AuthFlowTestCase(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-    def test_patient_and_responsible_profiles_are_created(self):
+    def test_public_signup_only_creates_patient_accounts(self):
+        response = self.client.get("/cadastro")
+        self.assertNotIn(b'name="tipo_conta"', response.data)
+
         self.client.post(
             "/cadastro",
-            data={"nome": "Paciente", "email": "paciente@email.com", "cpf": cpf_para_teste("paciente"), "senha": "123456", "username": "paciente"},
-        )
-        self.client.post(
-            "/cadastro",
-            data={"nome": "Responsável", "email": "responsavel@email.com", "cpf": cpf_para_teste("responsavel"), "senha": "123456", "username": "responsavel", "tipo_conta": "responsavel"},
+            data={
+                "nome": "Responsável",
+                "email": "responsavel@email.com",
+                "cpf": cpf_para_teste("responsavel"),
+                "senha": "123456",
+                "username": "responsavel",
+                "tipo_conta": "responsavel",
+            },
         )
 
         conn = get_connection(self.app)
+        tipo_conta = conn.execute(
+            "SELECT tipo_conta FROM usuarios WHERE username = 'responsavel'"
+        ).fetchone()[0]
         pacientes = conn.execute("SELECT COUNT(*) FROM pacientes").fetchone()[0]
         responsaveis = conn.execute("SELECT COUNT(*) FROM responsaveis").fetchone()[0]
         conn.close()
+        self.assertEqual(tipo_conta, "paciente")
         self.assertEqual(pacientes, 1)
-        self.assertEqual(responsaveis, 1)
+        self.assertEqual(responsaveis, 0)
+
+    def test_public_signup_accepts_cpf_without_checksum_validation(self):
+        response = self.client.post(
+            "/cadastro",
+            data={
+                "nome": "Paciente CPF Livre",
+                "username": "cpf-livre",
+                "email": "cpf-livre@email.com",
+                "cpf": "111.111.111-11",
+                "senha": "Senha-teste-123",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        conn = get_connection(self.app)
+        cpf = conn.execute(
+            "SELECT cpf FROM usuarios WHERE username = 'cpf-livre'"
+        ).fetchone()[0]
+        conn.close()
+        self.assertEqual(cpf, "11111111111")
 
     def test_existing_database_is_migrated(self):
         legacy_path = os.path.join(self.temp_dir.name, "legacy.db")
@@ -481,23 +546,6 @@ class AuthFlowTestCase(unittest.TestCase):
         self.login_profissional_teste()
         response = self.enviar_exame(patient_id)
         self.assertEqual(response.status_code, 302)
-
-        self.app.config["CPF_VALIDATION_REQUIRED"] = True
-        invalid_doctor_response = self.client.post(
-            "/admin/usuarios/cadastrar",
-            data={
-                "tipo_conta": "profissional",
-                "nome": "Médico Inválido",
-                "username": "medico-invalido",
-                "email": "medico.invalido@example.com",
-                "cpf": "111.111.111-11",
-                "registro_profissional": "CRM-SP 111111",
-                "especialidade": "Pediatria",
-                "senha": "Senha-medico-invalido-123",
-            },
-        )
-        self.assertEqual(invalid_doctor_response.status_code, 302)
-        self.app.config["CPF_VALIDATION_REQUIRED"] = False
 
         conn = get_connection(self.app)
         stored = conn.execute("SELECT id, arquivo_cifrado FROM exames").fetchone()
@@ -847,7 +895,7 @@ class AuthFlowTestCase(unittest.TestCase):
                 "nome": "Dra. Marina Lima",
                 "username": "dra-marina",
                 "email": "marina@clinica.example.com",
-                "cpf": "111.444.777-35",
+                "cpf": "111.111.111-11",
                 "telefone": "(11) 99999-9999",
                 "registro_profissional": "CRM-SP 123456",
                 "especialidade": "Cardiologia",
@@ -890,7 +938,7 @@ class AuthFlowTestCase(unittest.TestCase):
                 "Dra. Marina Lima",
                 "dra-marina",
                 "marina@clinica.example.com",
-                "11144477735",
+                "11111111111",
                 "profissional",
                 "CRM-SP 123456",
                 "Cardiologia",
@@ -956,7 +1004,10 @@ class AuthFlowTestCase(unittest.TestCase):
         conn.commit()
         conn.close()
         self.client.post("/login", data={"username": "lia.med", "senha": "Senha-med-123"})
-        response = self.enviar_exame(patient_id, "Radiografia")
+        exam_page = self.client.get("/exames")
+        self.assertIn(b'name="compartilhamento"', exam_page.data)
+        self.assertNotIn(b'name="confidencial"', exam_page.data)
+        response = self.enviar_exame(patient_id, "Radiografia", "familia")
         self.assertEqual(response.status_code, 302)
         conn = get_connection(self.app)
         exam_id = conn.execute("SELECT id FROM exames").fetchone()[0]
@@ -1019,6 +1070,9 @@ class AuthFlowTestCase(unittest.TestCase):
         conn.close()
         professional_id = self.criar_profissional_atribuido(patient_id)
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        exam_page = self.client.get("/exames")
+        self.assertNotIn(b"profissional_responsavel_id", exam_page.data)
+        self.assertNotIn(b"Profissional respons\xc3\xa1vel autorizado", exam_page.data)
         response = self.client.post(
             "/exames",
             data={
@@ -1026,8 +1080,7 @@ class AuthFlowTestCase(unittest.TestCase):
                 "data_exame": "2026-10-08",
                 "descricao": "Descrição reservada",
                 "laudo": "Informação clínica reservada",
-                "confidencial": ["0", "1"],
-                "profissional_responsavel_id": str(professional_id),
+                "compartilhamento": "profissional",
                 "arquivo": (BytesIO(b"%PDF-1.4\nconteudo sigiloso\n%%EOF"), "sigiloso.pdf"),
             },
             content_type="multipart/form-data",
@@ -1075,8 +1128,8 @@ class AuthFlowTestCase(unittest.TestCase):
         conn.close()
         self.client.post("/logout")
         self.client.post("/login", data={"username": "outro-medico", "senha": "Senha-outro-123"})
-        self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 403)
-        self.assertEqual(self.client.get(f"/exames/{exam_id}/arquivo").status_code, 403)
+        self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 200)
+        self.assertEqual(self.client.get(f"/exames/{exam_id}/arquivo").status_code, 200)
 
         self.client.post("/logout")
         self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
@@ -1103,6 +1156,44 @@ class AuthFlowTestCase(unittest.TestCase):
         self.assertEqual(self.client.get(f"/exames/{exam_id}").status_code, 403)
         self.assertEqual(self.client.post("/familia/acessar", data={"codigo": code}).status_code, 403)
         self.assertEqual(self.client.get("/admin/codigos-familia").status_code, 403)
+
+    def test_family_code_access_only_sees_exams_shared_with_code_holder(self):
+        self.criar_conta("Ana", "ana", "ana@email.com")
+        conn = get_connection(self.app)
+        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'ana'").fetchone()[0]
+        conn.close()
+        self.criar_profissional_atribuido(patient_id)
+        self.client.post("/login", data={"username": "medica-teste", "senha": "Senha-medica-123"})
+
+        self.assertEqual(
+            self.enviar_exame(patient_id, "Exame compartilhado", "familia").status_code,
+            302,
+        )
+        self.assertEqual(
+            self.enviar_exame(patient_id, "Exame restrito", "profissional").status_code,
+            302,
+        )
+        conn = get_connection(self.app)
+        shared_exam_id = conn.execute(
+            "SELECT id FROM exames WHERE tipo = 'Exame compartilhado'"
+        ).fetchone()[0]
+        restricted_exam_id = conn.execute(
+            "SELECT id FROM exames WHERE tipo = 'Exame restrito'"
+        ).fetchone()[0]
+        conn.close()
+
+        self.client.get("/logout")
+        self.client.post("/login", data={"username": "ana", "senha": "Senha-teste-123"})
+        response = self.client.post("/perfil/codigo-familiar", follow_redirects=True)
+        code = re.search(rb"CL-[A-F0-9]{32}", response.data).group().decode()
+        self.client.get("/logout")
+
+        self.client.post("/familia/acessar", data={"codigo": code})
+        family_page = self.client.get("/familia")
+        self.assertIn(b"Exame compartilhado", family_page.data)
+        self.assertNotIn(b"Exame restrito", family_page.data)
+        self.assertEqual(self.client.get(f"/familia/exames/{shared_exam_id}").status_code, 200)
+        self.assertEqual(self.client.get(f"/familia/exames/{restricted_exam_id}").status_code, 404)
 
     def test_legacy_plaintext_reports_and_descriptions_are_migrated(self):
         conn = get_connection(self.app)
@@ -1192,7 +1283,7 @@ class AuthFlowTestCase(unittest.TestCase):
         self.client.post("/login", data={"username": "bia", "senha": "Senha-teste-123"})
         self.assertEqual(self.client.get(f"/familia/pacientes/{patient_id}").status_code, 403)
 
-    def test_professional_can_create_patient_and_responsible(self):
+    def test_professional_can_create_only_patient_accounts(self):
         conn = get_connection(self.app)
         conn.execute(
             "INSERT INTO usuarios (nome, username, email, senha, tipo_conta) VALUES (?, ?, ?, ?, 'profissional')",
@@ -1202,41 +1293,46 @@ class AuthFlowTestCase(unittest.TestCase):
         professional_id = conn.execute("SELECT id FROM usuarios WHERE username = 'prof'").fetchone()[0]
         conn.close()
         self.client.post("/login", data={"username": "prof", "senha": "Senha-prof-123"})
+
+        dashboard = self.client.get("/profissional")
+        self.assertNotIn(b'name="tipo_conta"', dashboard.data)
+        self.assertIn(b"Cadastrar paciente", dashboard.data)
+
         response = self.client.post(
             "/profissional/cadastros",
-            data={"tipo_conta": "paciente", "nome": "Paciente", "username": "paciente", "email": "paciente@email.com", "cpf": cpf_para_teste("paciente"), "senha": "Senha-paciente-123"},
-        )
-        self.assertEqual(response.status_code, 302)
-        response = self.client.post(
-            "/profissional/cadastros",
-            data={"tipo_conta": "responsavel", "nome": "Responsável", "username": "responsavel", "email": "responsavel@email.com", "senha": "Senha-responsavel-123"},
+            data={"tipo_conta": "responsavel", "nome": "Paciente", "username": "paciente", "email": "paciente@email.com", "cpf": cpf_para_teste("paciente"), "senha": "Senha-paciente-123"},
         )
         self.assertEqual(response.status_code, 302)
         conn = get_connection(self.app)
-        patient_id = conn.execute("SELECT id FROM usuarios WHERE username = 'paciente'").fetchone()[0]
+        patient = conn.execute(
+            "SELECT id, tipo_conta FROM usuarios WHERE username = 'paciente'"
+        ).fetchone()
         assigned = conn.execute(
             "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? AND paciente_usuario_id = ? AND ativo = 1",
-            (professional_id, patient_id),
+            (professional_id, patient[0]),
         ).fetchone()
-        responsible = conn.execute("SELECT 1 FROM responsaveis r JOIN usuarios u ON u.id = r.usuario_id WHERE u.username = 'responsavel'").fetchone()
+        responsible = conn.execute(
+            "SELECT 1 FROM responsaveis r JOIN usuarios u ON u.id = r.usuario_id WHERE u.username = 'paciente'"
+        ).fetchone()
         conn.close()
+        self.assertEqual(patient[1], "paciente")
         self.assertTrue(assigned)
-        self.assertTrue(responsible)
+        self.assertIsNone(responsible)
         response = self.client.post(
-            f"/profissional/pacientes/{patient_id}/historico",
+            f"/profissional/pacientes/{patient[0]}/historico",
             data={"historico_clinico": "Avaliação revisada", "prontuario_informacoes": "Plano atualizado"},
         )
         self.assertEqual(response.status_code, 302)
-        response = self.client.get(f"/profissional/pacientes/{patient_id}")
+        response = self.client.get(f"/profissional/pacientes/{patient[0]}")
         self.assertIn("Avaliação revisada".encode(), response.data)
         conn = get_connection(self.app)
         clinical_data = conn.execute(
             "SELECT historico_clinico_cifrado, prontuario_informacoes_cifradas FROM pacientes WHERE usuario_id = ?",
-            (patient_id,),
+            (patient[0],),
         ).fetchone()
         family_link = conn.execute(
             "SELECT 1 FROM paciente_responsavel WHERE paciente_id = (SELECT id FROM pacientes WHERE usuario_id = ?)",
-            (patient_id,),
+            (patient[0],),
         ).fetchone()
         conn.close()
         self.assertNotIn("Avaliação revisada".encode(), clinical_data[0])

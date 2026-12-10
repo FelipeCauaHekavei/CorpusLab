@@ -21,9 +21,6 @@ TWILIO_AUTH_TOKEN = os.environ.get("CORPUSLAB_TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = os.environ.get("CORPUSLAB_TWILIO_FROM_NUMBER")
 FILE_ENCRYPTION_KEY = os.environ.get("CORPUSLAB_FILE_ENCRYPTION_KEY")
 HOSPITAL_SYNC_TOKEN = os.environ.get("CORPUSLAB_HOSPITAL_SYNC_TOKEN")
-CPF_VALIDATION_REQUIRED = os.environ.get(
-    "CORPUSLAB_CPF_VALIDATION_REQUIRED", "true"
-).lower() in {"1", "true", "yes", "on"}
 ADMIN_EMAIL = os.environ.get(
     "CORPUSLAB_ADMIN_EMAIL", "felipecauahekaveii@gmail.com"
 ).strip().lower()

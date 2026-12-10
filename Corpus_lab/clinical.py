@@ -37,14 +37,14 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 try:
-    from .cpf import is_valid_cpf, normalize_cpf
+    from .cpf import normalize_cpf
     from .database.database import get_connection
     from .database.models import (
         Compartilhamento, Exame, Laudo, LoginAcesso, Notificacao, Paciente,
         Responsavel, TCLE, Usuario,
     )
 except ImportError:
-    from cpf import is_valid_cpf, normalize_cpf
+    from cpf import normalize_cpf
     from database.database import get_connection
     from database.models import (
         Compartilhamento, Exame, Laudo, LoginAcesso, Notificacao, Paciente,
@@ -353,14 +353,6 @@ def _can_access(conn, exam, identity, permission="visualizar"):
         ).fetchone()
         if not assignment:
             return False
-        if exam["confidencial"]:
-            # Mesmo atribuído ao paciente, outro profissional não pode abrir um exame sigiloso.
-            report_author = (
-                exam["laudo_medico_responsavel_id"]
-                or exam["laudo_profissional_id"]
-                or exam["profissional_id"]
-            )
-            return report_author == identity["id"]
         return True
     if identity["role"] == "paciente":
         return exam["paciente_usuario_id"] == identity["id"]
@@ -798,6 +790,7 @@ def family_access():
     conn.commit()
     conn.close()
     session.clear()
+    session["_session_instance"] = current_app.config["SESSION_INSTANCE"]
     session["family_patient_user_id"] = patient["paciente_usuario_id"]
     session["family_access_version"] = patient["versao"]
     return redirect(url_for("clinical.family_dashboard"))
@@ -967,19 +960,15 @@ def professional_create_account():
     if identity["role"] != "profissional":
         conn.close()
         abort(403)
-    account_type = request.form.get("tipo_conta", "")
+    account_type = "paciente"
     name = request.form.get("nome", "").strip()
     username = request.form.get("username", "").strip().lower()
     email = request.form.get("email", "").strip().lower()
     cpf = normalize_cpf(request.form.get("cpf", ""))
     password = request.form.get("senha", "")
-    if account_type not in {"paciente", "responsavel"} or not all((name, username, email, password)):
+    if not all((name, username, email, password)):
         conn.close()
         flash("Preencha os campos obrigatórios para cadastrar o usuário.")
-        return redirect(url_for("clinical.professional_dashboard"))
-    if current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
-        conn.close()
-        flash("Informe um CPF válido.")
         return redirect(url_for("clinical.professional_dashboard"))
     if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username) or len(password) < 8:
         conn.close()
@@ -1040,11 +1029,9 @@ def professional_link_patient():
         abort(403)
     name = request.form.get("nome", "").strip()
     cpf = normalize_cpf(request.form.get("cpf", ""))
-    if not name or (
-        current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf)
-    ):
+    if not name or not cpf:
         conn.close()
-        flash("Informe o nome e um CPF válido do paciente.")
+        flash("Informe o nome e o CPF do paciente.")
         return redirect(url_for("clinical.professional_dashboard"))
     patient = conn.execute(
         """SELECT u.id FROM usuarios u
@@ -1159,7 +1146,12 @@ def exam_list():
         abort(403)
 
     if request.method == "POST":
-        confidential = "1" in request.form.getlist("confidencial")
+        sharing = request.form.get("compartilhamento")
+        confidential = (
+            sharing == "profissional"
+            if sharing in {"profissional", "familia"}
+            else "1" in request.form.getlist("confidencial")
+        )
         if identity["role"] not in {"profissional"} and not (
             identity["role"] == "paciente" and confidential
         ):
@@ -1196,20 +1188,6 @@ def exam_list():
                 abort(403)
             report = request.form.get("laudo", "").strip()[:12000] or None
             responsible_professional_id = identity["id"] if identity["role"] == "profissional" else None
-            if identity["role"] == "paciente" and confidential:
-                # O paciente só pode indicar um profissional já atribuído à própria conta.
-                selected_professional = request.form.get("profissional_responsavel_id", "").strip()
-                if selected_professional:
-                    if not selected_professional.isdigit():
-                        raise ValueError("Selecione um profissional responsável válido.")
-                    assigned = conn.execute(
-                        "SELECT 1 FROM profissional_paciente WHERE profissional_usuario_id = ? "
-                        "AND paciente_usuario_id = ? AND ativo = 1",
-                        (int(selected_professional), identity["id"]),
-                    ).fetchone()
-                    if not assigned:
-                        raise ValueError("O profissional selecionado não está atribuído à sua conta.")
-                    responsible_professional_id = int(selected_professional)
             exam_id = _save_exam(
                 conn,
                 int(patient_user_id),
@@ -1547,10 +1525,12 @@ def attach_report(exam_id):
         conn.close()
         flash("O laudo não pode ficar vazio.")
         return redirect(url_for("clinical.exam_detail", exam_id=exam_id))
+    sharing = request.form.get("compartilhamento")
     submitted_confidentiality = request.form.getlist("confidencial")
-    # Formulários antigos sem o campo mantêm o nível de sigilo existente.
     confidential = (
-        "1" in submitted_confidentiality
+        sharing == "profissional"
+        if sharing in {"profissional", "familia"}
+        else "1" in submitted_confidentiality
         if submitted_confidentiality
         else bool(exam["confidencial"])
     )
@@ -1836,10 +1816,6 @@ def admin_create_user():
         conn.close()
         flash("Confira os dados, selecione paciente ou profissional e use senha inicial com 12 caracteres.")
         return redirect(url_for("clinical.manage_users"))
-    if current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
-        conn.close()
-        flash("Informe um CPF válido.")
-        return redirect(url_for("clinical.manage_users"))
     registration = request.form.get("registro_profissional", "").strip()
     specialty = request.form.get("especialidade", "").strip()
     if account_type == "profissional" and not all((registration, specialty)):
@@ -1931,10 +1907,6 @@ def edit_user(user_id):
     if not name or not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
         conn.close()
         flash("Informe um nome e um usuário válido.")
-        return redirect(url_for("clinical.edit_user", user_id=user_id))
-    if current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
-        conn.close()
-        flash("Informe um CPF válido.")
         return redirect(url_for("clinical.edit_user", user_id=user_id))
     principal = conn.execute(
         "SELECT email_principal FROM configuracao_admin WHERE id = 1"

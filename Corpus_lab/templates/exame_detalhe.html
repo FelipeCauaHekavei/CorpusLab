@@ -60,9 +60,11 @@
                 <form method="post" action="{{ url_for('clinical.attach_report', exam_id=exame.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <label for="laudo">Laudo médico</label><textarea id="laudo" name="laudo" maxlength="12000" required>{{ exame.laudo or '' }}</textarea>
-                    <p class="sub">Laudos sigilosos ficam disponíveis apenas ao paciente e ao profissional autor; familiares não recebem notificações.</p>
-                    <input type="hidden" name="confidencial" value="0">
-                    <label><input type="checkbox" name="confidencial" value="1" {{ 'checked' if exame.confidencial }}> Marcar laudo como sigiloso</label>
+                    <label for="compartilhamento_laudo">Compartilhamento</label>
+                    <select id="compartilhamento_laudo" name="compartilhamento" required>
+                        <option value="profissional" {{ 'selected' if exame.confidencial }}>Somente com o profissional</option>
+                        <option value="familia" {{ 'selected' if not exame.confidencial }}>Compartilhar com quem possui o código familiar</option>
+                    </select>
                     <button class="btn primary" type="submit">Salvar laudo</button>
                 </form>
             </section>

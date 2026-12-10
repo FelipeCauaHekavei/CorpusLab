@@ -44,12 +44,10 @@
                     <label for="data_exame_paciente">Data do exame</label><input id="data_exame_paciente" name="data_exame" type="date" required>
                     <label for="descricao_paciente">Descrição</label><textarea id="descricao_paciente" name="descricao" maxlength="2000"></textarea>
                     <label for="laudo_paciente">Laudo ou observação (opcional)</label><textarea id="laudo_paciente" name="laudo" maxlength="12000"></textarea>
-                    <input type="hidden" name="confidencial" value="0">
-                    <label><input type="checkbox" name="confidencial" value="1"> Marcar como sigiloso (não ficará visível para familiares)</label>
-                    <label for="profissional_responsavel_id">Profissional responsável autorizado (opcional)</label>
-                    <select id="profissional_responsavel_id" name="profissional_responsavel_id">
-                        <option value="">Somente eu poderei acessar</option>
-                        {% for profissional in profissionais_responsaveis %}<option value="{{ profissional.id }}">{{ profissional.nome }}</option>{% endfor %}
+                    <label for="compartilhamento_paciente">Compartilhamento</label>
+                    <select id="compartilhamento_paciente" name="compartilhamento" required>
+                        <option value="profissional">Somente com o profissional</option>
+                        <option value="familia">Compartilhar com quem possui o código familiar</option>
                     </select>
                     <label for="arquivo_paciente">Arquivo PDF ou imagem (máximo 16 MB)</label><input id="arquivo_paciente" name="arquivo" type="file" accept="application/pdf,image/png,image/jpeg" required>
                     <button class="btn primary" type="submit">Anexar exame</button>
@@ -68,8 +66,11 @@
                     <label for="data_exame">Data do exame</label><input id="data_exame" name="data_exame" type="date" required>
                     <label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="2000"></textarea>
                     <label for="laudo_profissional">Laudo ou observação clínica (opcional)</label><textarea id="laudo_profissional" name="laudo" maxlength="12000"></textarea>
-                    <input type="hidden" name="confidencial" value="0">
-                    <label><input type="checkbox" name="confidencial" value="1"> Marcar como sigiloso (somente paciente e profissional autor poderão acessar)</label>
+                    <label for="compartilhamento_profissional">Compartilhamento</label>
+                    <select id="compartilhamento_profissional" name="compartilhamento" required>
+                        <option value="profissional">Somente com o profissional</option>
+                        <option value="familia">Compartilhar com quem possui o código familiar</option>
+                    </select>
                     <label for="prontuario_url">Link do prontuário eletrônico (HTTPS)</label><input id="prontuario_url" name="prontuario_url" type="url">
                     <label for="arquivo">Arquivo PDF ou imagem (máximo 16 MB)</label><input id="arquivo" name="arquivo" type="file" accept="application/pdf,image/png,image/jpeg" required>
                     <button class="btn primary" type="submit">Enviar exame</button>

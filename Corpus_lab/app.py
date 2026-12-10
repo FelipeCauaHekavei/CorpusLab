@@ -24,24 +24,22 @@ try:
         EMAIL_PASSWORD, EMAIL_FROM, EMAIL_USE_TLS, TWILIO_ACCOUNT_SID,
         TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
-        CPF_VALIDATION_REQUIRED,
     )
     from .database.database import get_connection, init_db
     from .database.models import Autenticacao2FA, Usuario
     from .clinical import _decrypt_clinical_text, _issue_family_code, clinical
-    from .cpf import is_valid_cpf, normalize_cpf
+    from .cpf import normalize_cpf
 except ImportError:
     from config import (
         DATABASE, SECRET_KEY, EMAIL_HOST, EMAIL_PORT, EMAIL_USERNAME,
         EMAIL_PASSWORD, EMAIL_FROM, EMAIL_USE_TLS, TWILIO_ACCOUNT_SID,
         TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
-        CPF_VALIDATION_REQUIRED,
     )
     from database.database import get_connection, init_db
     from database.models import Autenticacao2FA, Usuario
     from clinical import _decrypt_clinical_text, _issue_family_code, clinical
-    from cpf import is_valid_cpf, normalize_cpf
+    from cpf import normalize_cpf
 
 
 def _send_email(app, destination, message):
@@ -162,17 +160,18 @@ def create_app(test_config=None):
         TWILIO_FROM_NUMBER=TWILIO_FROM_NUMBER,
         FILE_ENCRYPTION_KEY=FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN=HOSPITAL_SYNC_TOKEN,
-        CPF_VALIDATION_REQUIRED=CPF_VALIDATION_REQUIRED,
         ADMIN_EMAIL=ADMIN_EMAIL,
         ADMIN_USERNAME=ADMIN_USERNAME,
         ADMIN_BOOTSTRAP_PASSWORD=ADMIN_BOOTSTRAP_PASSWORD,
         MAX_CONTENT_LENGTH=22 * 1024 * 1024,
         EMAIL_VERIFICATION_REQUIRED=True,
+        SESSION_PERMANENT=False,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_INSTANCE=secrets.token_urlsafe(32),
     )
     if test_config is not None:
         app.config.update(test_config)
-    if app.testing and "CPF_VALIDATION_REQUIRED" not in (test_config or {}):
-        app.config["CPF_VALIDATION_REQUIRED"] = False
     if app.testing:
         app.config.update(
             EMAIL_HOST=None,
@@ -221,6 +220,16 @@ def create_app(test_config=None):
     app.jinja_env.globals["csrf_token"] = csrf_token
 
     @app.before_request
+    def invalidar_sessao_de_instancia_anterior():
+        autenticacao = {
+            "user_id",
+            "pending_2fa_user_id",
+            "family_patient_user_id",
+        }
+        if autenticacao.intersection(session) and session.get("_session_instance") != app.config["SESSION_INSTANCE"]:
+            session.clear()
+
+    @app.before_request
     def proteger_csrf():
         if app.testing or request.method in {"GET", "HEAD", "OPTIONS", "TRACE"}:
             return None
@@ -247,6 +256,7 @@ def create_app(test_config=None):
 
     def concluir_login(usuario):
         session.clear()
+        session["_session_instance"] = app.config["SESSION_INSTANCE"]
         session["user_id"] = usuario[0]
         session["user_name"] = usuario[1]
         role = usuario[3] if len(usuario) > 3 else "paciente"
@@ -300,7 +310,7 @@ def create_app(test_config=None):
             senha = request.form.get("senha", "")
             cpf = normalize_cpf(request.form.get("cpf", ""))
             telefone = request.form.get("telefone", "").strip() or None
-            tipo_conta = request.form.get("tipo_conta", "paciente")
+            tipo_conta = "paciente"
             username = request.form.get("username", "").strip().lower()
             if not username:
                 username = re.sub(r"[^a-z0-9_.-]", "", email.partition("@")[0])[:32]
@@ -308,9 +318,6 @@ def create_app(test_config=None):
             paciente_id = request.form.get("paciente_id", "").strip()
             parentesco = request.form.get("parentesco", "").strip() or None
 
-            if tipo_conta not in {"paciente", "responsavel"}:
-                flash("Selecione um tipo de cadastro válido.")
-                return redirect(url_for("cadastro"))
             try:
                 email = validate_email(email, check_deliverability=False).normalized.lower()
             except EmailNotValidError:
@@ -321,9 +328,6 @@ def create_app(test_config=None):
                 return redirect(url_for("cadastro"))
             if not nome or not email or not senha or not username:
                 flash("Preencha todos os campos obrigatórios.")
-                return redirect(url_for("cadastro"))
-            if app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
-                flash("Informe um CPF válido.")
                 return redirect(url_for("cadastro"))
             if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
                 flash("O usuário deve ter de 3 a 32 caracteres: letras, números, ponto, hífen ou sublinhado.")
@@ -519,6 +523,7 @@ def create_app(test_config=None):
                 conn.close()
                 if usuario[5]:
                     session.clear()
+                    session["_session_instance"] = app.config["SESSION_INSTANCE"]
                     session["pending_2fa_user_id"] = usuario[0]
                     session["pending_2fa_method"] = usuario[8]
                     if usuario[8] in {"email", "sms"}:
