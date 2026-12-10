@@ -8,7 +8,9 @@
 </head>
 <body>
     <main class="content">
-        <p><a href="{{ url_for('admin') }}">Voltar à administração</a></p>
+        {% set active_page = 'users' %}
+        {% set is_primary_admin = can_manage %}
+        {% include '_admin_navigation.html' %}
         <div class="heading"><div><div class="eyebrow">ADMINISTRAÇÃO</div><h1>Gerenciar usuários</h1><p>Consulte e atualize dados da conta, atribuições profissionais e status.</p></div></div>
         {% with messages = get_flashed_messages() %}{% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
 
@@ -22,6 +24,7 @@
                     <label for="nome">Nome completo</label><input id="nome" name="nome" maxlength="100" required>
                     <label for="username">Nome de usuário</label><input id="username" name="username" pattern="[A-Za-z0-9_.-]{3,32}" required>
                     <label for="email">E-mail</label><input id="email" name="email" type="email" required>
+                    <label for="cpf">CPF</label><input id="cpf" name="cpf" type="text" inputmode="numeric" pattern="[0-9.\-]{11,14}" maxlength="14" placeholder="000.000.000-00" required>
                     <label for="telefone">Telefone (opcional)</label><input id="telefone" name="telefone" type="tel">
                     <label for="data_nascimento">Data de nascimento do paciente (opcional)</label><input id="data_nascimento" name="data_nascimento" type="date">
                     <label for="registro_profissional">Registro profissional (profissionais)</label><input id="registro_profissional" name="registro_profissional">
@@ -46,11 +49,11 @@
         <section class="card">
             <h2>Contas cadastradas</h2>
             <div class="table-wrap"><table class="table">
-                <thead><tr><th>Nome</th><th>Usuário</th><th>E-mail</th><th>Perfil</th><th>Registro / especialidade</th><th>Status</th><th>Pacientes atribuídos</th><th>Ações</th></tr></thead>
+                <thead><tr><th>Nome</th><th>Usuário</th><th>E-mail</th><th>CPF</th><th>Perfil</th><th>Registro / especialidade</th><th>Status</th><th>Pacientes atribuídos</th><th>Ações</th></tr></thead>
                 <tbody>
                 {% for usuario in usuarios %}
                     <tr>
-                        <td>{{ usuario.nome }}</td><td>{{ usuario.username }}</td><td>{{ usuario.email }}</td><td>{{ usuario.tipo_conta }}</td>
+                        <td>{{ usuario.nome }}</td><td>{{ usuario.username }}</td><td>{{ usuario.email }}</td><td>{{ usuario.cpf or '-' }}</td><td>{{ usuario.tipo_conta }}</td>
                         <td>{{ usuario.registro_profissional or '-' }}{% if usuario.especialidade %}<br>{{ usuario.especialidade }}{% endif %}</td>
                         <td>{{ 'Ativa' if usuario.ativo else 'Suspensa' }}</td>
                         <td>

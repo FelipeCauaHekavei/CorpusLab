@@ -1,450 +1,49 @@
-<!DOCTYPE html>
-
+<!doctype html>
 <html lang="pt-BR">
-
 <head>
-
-    <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
-
-    <title>
-        Corpus Lab — Dashboard administrativo
-    </title>
-
-    <link
-        rel="stylesheet"
-        href="style.css"
-    >
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CorpusLab | Dashboard administrativo</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
-
 <body>
-
-    <!-- Protótipo do painel administrativo e seus indicadores gerais. -->
-
-    <div class="app">
-
-
-        <!-- MENU LATERAL -->
-
-        <aside class="sidebar">
-
-
-            <!-- LOGO -->
-
-            <div class="brand">
-
-
-                <div class="brand-mark">
-
-                    <img
-                        src="logo.png"
-                        alt="Corpus Lab"
-                    >
-
-                </div>
-
-
-                <strong>
-
-                    Corpus
-
-                    <span>
-
-                        Lab
-
-                    </span>
-
-                </strong>
-
-
+    <main class="content">
+        {% set active_page = 'dashboard' %}
+        {% include '_admin_navigation.html' %}
+        <div class="heading">
+            <div>
+                <div class="eyebrow">ADMINISTRAÇÃO · DASHBOARD</div>
+                <h1>Olá, {{ admin_name }}</h1>
+                <p>Selecione uma área administrativa para continuar.</p>
             </div>
-
-
-            <!-- IDENTIFICAÇÃO -->
-
-            <div class="role">
-
-                Administração • ÁREA SEGURA
-
+        </div>
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+        {% endwith %}
+        <section class="stats">
+            <a class="stat" href="{{ url_for('clinical.manage_users') }}">
+                <div class="stat-icon blue">U</div>
+                <div><span>Contas cadastradas</span><strong>{{ counts.users }}</strong></div>
+            </a>
+            <a class="stat" href="{{ url_for('clinical.manage_users') }}">
+                <div class="stat-icon teal">M</div>
+                <div><span>Médicos ativos</span><strong>{{ counts.professionals }}</strong></div>
+            </a>
+            <a class="stat" href="{{ url_for('clinical.manage_users') }}">
+                <div class="stat-icon coral">P</div>
+                <div><span>Pacientes ativos</span><strong>{{ counts.patients }}</strong></div>
+            </a>
+        </section>
+        <section class="card">
+            <h2>Ações administrativas</h2>
+            <div class="admin-actions">
+                {% if can_register %}
+                    <a class="btn primary" href="{{ url_for('clinical.admin_register') }}">Cadastrar usuários</a>
+                {% endif %}
+                <a class="btn outline" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários</a>
+                <a class="btn outline" href="{{ url_for('clinical.admin_family_access') }}">Acesso familiar</a>
             </div>
-
-
-            <!-- MENU -->
-
-            <nav class="nav">
-
-
-                <!-- DASHBOARD -->
-
-                <a
-                    class="active"
-                    href="admin-dashboard.html"
-                >
-
-                    <b>
-
-                        ⌂
-
-                    </b>
-
-                    <span>
-
-                        Dashboard
-
-                    </span>
-
-                </a>
-
-
-                <!-- CADASTRAR USUÁRIOS -->
-
-                <a
-                    href="admin-cadastro.html"
-                >
-
-                    <b>
-
-                        ＋
-
-                    </b>
-
-                    <span>
-
-                        Cadastrar usuários
-
-                    </span>
-
-                </a>
-
-
-                <!-- GERENCIAR USUÁRIOS -->
-
-                <a
-                    href="admin-usuarios.html"
-                >
-
-                    <b>
-
-                        ◷
-
-                    </b>
-
-                    <span>
-
-                        Gerenciar usuários
-
-                    </span>
-
-                </a>
-
-
-                <!-- FAMÍLIA -->
-
-                <a
-                    href="admin-familia.html"
-                >
-
-                    <b>
-
-                        ♧
-
-                    </b>
-
-                    <span>
-
-                        Código para família
-
-                    </span>
-
-                </a>
-
-
-            </nav>
-
-
-            <!-- PARTE INFERIOR -->
-
-            <div class="sidebar-bottom">
-
-
-                <div class="security">
-
-                    🔒 Dados protegidos e acessos registrados.
-
-                </div>
-
-
-                <a
-                    class="nav logout"
-                    href="login.html"
-                >
-
-                    ↪
-
-                    <span>
-
-                        Sair
-
-                    </span>
-
-                </a>
-
-
-            </div>
-
-
-        </aside>
-
-
-        <!-- ÁREA PRINCIPAL -->
-
-        <main class="main">
-
-
-            <!-- TOPO -->
-
-            <header class="topbar">
-
-
-                <span class="context">
-
-                    Dashboard administrativo
-
-                </span>
-
-
-                <div class="user">
-
-
-                    <div class="avatar">
-
-                        CL
-
-                    </div>
-
-
-                    <div>
-
-
-                        <strong>
-
-                            Administração
-
-                        </strong>
-
-
-                        <small>
-
-                            Corpus Lab
-
-                        </small>
-
-
-                    </div>
-
-
-                </div>
-
-
-            </header>
-
-
-            <!-- CONTEÚDO -->
-
-            <div class="content">
-
-
-                <!-- TÍTULO -->
-
-                <div class="heading">
-
-
-                    <div>
-
-
-                        <div class="eyebrow">
-
-                            GESTÃO
-
-                        </div>
-
-
-                        <h1>
-
-                            Olá, Administração
-
-                        </h1>
-
-
-                        <p>
-
-                            Selecione uma opção para continuar.
-
-                        </p>
-
-
-                    </div>
-
-
-                </div>
-
-
-                <!-- OPÇÕES DO DASHBOARD -->
-
-                <div class="stats">
-
-
-                    <!-- CADASTRAR USUÁRIOS -->
-
-                    <a
-                        class="stat"
-                        href="admin-cadastro.html"
-                    >
-
-
-                        <div class="stat-icon teal">
-
-                            ＋
-
-                        </div>
-
-
-                        <div>
-
-
-                            <span>
-
-                                Cadastrar
-
-                            </span>
-
-
-                            <strong>
-
-                                Usuários
-
-                            </strong>
-
-
-                        </div>
-
-
-                    </a>
-
-
-                    <!-- GERENCIAR USUÁRIOS -->
-
-                    <a
-                        class="stat"
-                        href="admin-usuarios.html"
-                    >
-
-
-                        <div class="stat-icon blue">
-
-                            ◷
-
-                        </div>
-
-
-                        <div>
-
-
-                            <span>
-
-                                Gerenciar
-
-                            </span>
-
-
-                            <strong>
-
-                                Usuários e perfis
-
-                            </strong>
-
-
-                        </div>
-
-
-                    </a>
-
-
-                    <!-- GERAR CÓDIGO -->
-
-                    <a
-                        class="stat"
-                        href="admin-familia.html"
-                    >
-
-
-                        <div class="stat-icon coral">
-
-                            ♧
-
-                        </div>
-
-
-                        <div>
-
-
-                            <span>
-
-                                Gerar
-
-                            </span>
-
-
-                            <strong>
-
-                                Código para família
-
-                            </strong>
-
-
-                        </div>
-
-
-                    </a>
-
-
-                </div>
-
-
-            </div>
-
-
-        </main>
-
-
-    </div>
-
-
-    <!-- MENSAGEM FLUTUANTE -->
-
-    <div
-        id="toast"
-        class="toast"
-    >
-
-    </div>
-
-
-    <!-- JAVASCRIPT -->
-
-    <script
-        src="script.js"
-    >
-
-    </script>
-
-
+        </section>
+    </main>
 </body>
-
 </html>

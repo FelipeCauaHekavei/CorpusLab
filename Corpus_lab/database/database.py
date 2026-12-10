@@ -58,6 +58,7 @@ def init_db(app=None):
             email TEXT NOT NULL UNIQUE,
             senha TEXT NOT NULL,
             username TEXT,
+            cpf TEXT,
             telefone TEXT,
             tipo_conta TEXT NOT NULL DEFAULT 'paciente',
             totp_secret TEXT,
@@ -93,6 +94,7 @@ def init_db(app=None):
     colunas = {linha[1] for linha in cursor.execute("PRAGMA table_info(usuarios)")}
     for nome, definicao in (
         ("username", "TEXT"),
+        ("cpf", "TEXT"),
         ("telefone", "TEXT"),
         ("tipo_conta", "TEXT NOT NULL DEFAULT 'paciente'"),
         ("totp_secret", "TEXT"),
@@ -121,6 +123,9 @@ def init_db(app=None):
 
     cursor.execute("UPDATE usuarios SET tipo_conta = 'admin' WHERE lower(email) = 'admin@exemplo.com'")
     cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_username ON usuarios(username)")
+    cursor.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_cpf ON usuarios(cpf) WHERE cpf IS NOT NULL"
+    )
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS pacientes (
@@ -210,6 +215,7 @@ def init_db(app=None):
         CREATE TABLE IF NOT EXISTS verificacoes_email (
             email TEXT PRIMARY KEY,
             username TEXT NOT NULL UNIQUE,
+            cpf TEXT,
             nome TEXT NOT NULL,
             senha_hash TEXT NOT NULL,
             telefone TEXT,
@@ -223,6 +229,15 @@ def init_db(app=None):
             criada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """
+    )
+    verificacoes_colunas = {
+        linha[1] for linha in cursor.execute("PRAGMA table_info(verificacoes_email)")
+    }
+    if "cpf" not in verificacoes_colunas:
+        cursor.execute("ALTER TABLE verificacoes_email ADD COLUMN cpf TEXT")
+    cursor.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_verificacoes_email_cpf "
+        "ON verificacoes_email(cpf) WHERE cpf IS NOT NULL"
     )
     cursor.execute(
         """

@@ -24,20 +24,24 @@ try:
         EMAIL_PASSWORD, EMAIL_FROM, EMAIL_USE_TLS, TWILIO_ACCOUNT_SID,
         TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
+        CPF_VALIDATION_REQUIRED,
     )
     from .database.database import get_connection, init_db
     from .database.models import Autenticacao2FA, Usuario
     from .clinical import _decrypt_clinical_text, _issue_family_code, clinical
+    from .cpf import is_valid_cpf, normalize_cpf
 except ImportError:
     from config import (
         DATABASE, SECRET_KEY, EMAIL_HOST, EMAIL_PORT, EMAIL_USERNAME,
         EMAIL_PASSWORD, EMAIL_FROM, EMAIL_USE_TLS, TWILIO_ACCOUNT_SID,
         TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_BOOTSTRAP_PASSWORD,
+        CPF_VALIDATION_REQUIRED,
     )
     from database.database import get_connection, init_db
     from database.models import Autenticacao2FA, Usuario
     from clinical import _decrypt_clinical_text, _issue_family_code, clinical
+    from cpf import is_valid_cpf, normalize_cpf
 
 
 def _send_email(app, destination, message):
@@ -158,6 +162,7 @@ def create_app(test_config=None):
         TWILIO_FROM_NUMBER=TWILIO_FROM_NUMBER,
         FILE_ENCRYPTION_KEY=FILE_ENCRYPTION_KEY,
         HOSPITAL_SYNC_TOKEN=HOSPITAL_SYNC_TOKEN,
+        CPF_VALIDATION_REQUIRED=CPF_VALIDATION_REQUIRED,
         ADMIN_EMAIL=ADMIN_EMAIL,
         ADMIN_USERNAME=ADMIN_USERNAME,
         ADMIN_BOOTSTRAP_PASSWORD=ADMIN_BOOTSTRAP_PASSWORD,
@@ -166,6 +171,8 @@ def create_app(test_config=None):
     )
     if test_config is not None:
         app.config.update(test_config)
+    if app.testing and "CPF_VALIDATION_REQUIRED" not in (test_config or {}):
+        app.config["CPF_VALIDATION_REQUIRED"] = False
     if app.testing:
         app.config.update(
             EMAIL_HOST=None,
@@ -246,19 +253,17 @@ def create_app(test_config=None):
         if role == "admin":
             return redirect(url_for("admin"))
         if role == "responsavel":
-            session.clear()
-            flash("O acesso familiar agora é feito na página inicial com o código do paciente.")
-            return redirect(url_for("home"))
+            return redirect(url_for("clinical.exam_list"))
         if role == "profissional":
             return redirect(url_for("clinical.professional_dashboard"))
         return redirect(url_for("dashboard"))
 
     def persistir_cadastro(conn, dados):
         cursor = conn.execute(
-            "INSERT INTO usuarios (nome, email, senha, username, telefone, tipo_conta) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO usuarios (nome, email, senha, username, cpf, telefone, tipo_conta) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (dados["nome"], dados["email"], dados["senha_hash"], dados["username"],
-             dados["telefone"], dados["tipo_conta"]),
+             dados["cpf"], dados["telefone"], dados["tipo_conta"]),
         )
         usuario_id = cursor.lastrowid
         if dados["tipo_conta"] == "paciente":
@@ -267,8 +272,14 @@ def create_app(test_config=None):
                 (usuario_id, dados["data_nascimento"]),
             )
             family_code = _issue_family_code(conn, usuario_id)
+        elif dados["tipo_conta"] == "responsavel":
+            conn.execute(
+                "INSERT INTO responsaveis (usuario_id) VALUES (?)",
+                (usuario_id,),
+            )
+            family_code = None
         else:
-            raise ValueError("Cadastros familiares são feitos por código de acesso.")
+            raise ValueError("Selecione um tipo de cadastro válido.")
         conn.execute(
             "INSERT INTO auditoria (ator_id, acao, detalhes, ip) VALUES (?, 'cadastro.criado', ?, ?)",
             (usuario_id, f'{{"tipo_conta": "{dados["tipo_conta"]}"}}', request.remote_addr),
@@ -287,6 +298,7 @@ def create_app(test_config=None):
             nome = request.form.get("nome", "").strip()
             email = request.form.get("email", "").strip().lower()
             senha = request.form.get("senha", "")
+            cpf = normalize_cpf(request.form.get("cpf", ""))
             telefone = request.form.get("telefone", "").strip() or None
             tipo_conta = request.form.get("tipo_conta", "paciente")
             username = request.form.get("username", "").strip().lower()
@@ -296,7 +308,7 @@ def create_app(test_config=None):
             paciente_id = request.form.get("paciente_id", "").strip()
             parentesco = request.form.get("parentesco", "").strip() or None
 
-            if tipo_conta != "paciente":
+            if tipo_conta not in {"paciente", "responsavel"}:
                 flash("Selecione um tipo de cadastro válido.")
                 return redirect(url_for("cadastro"))
             try:
@@ -309,6 +321,9 @@ def create_app(test_config=None):
                 return redirect(url_for("cadastro"))
             if not nome or not email or not senha or not username:
                 flash("Preencha todos os campos obrigatórios.")
+                return redirect(url_for("cadastro"))
+            if app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
+                flash("Informe um CPF válido.")
                 return redirect(url_for("cadastro"))
             if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
                 flash("O usuário deve ter de 3 a 32 caracteres: letras, números, ponto, hífen ou sublinhado.")
@@ -328,45 +343,49 @@ def create_app(test_config=None):
                     flash("Este e-mail é reservado para a administração.")
                     return redirect(url_for("cadastro"))
                 existing = conn.execute(
-                    "SELECT 1 FROM usuarios WHERE lower(email) = ? OR username = ?",
-                    (email, username),
+                    "SELECT 1 FROM usuarios WHERE lower(email) = ? OR username = ? OR cpf = ?",
+                    (email, username, cpf),
                 ).fetchone()
                 if existing:
                     conn.close()
-                    flash("Este e-mail ou nome de usuário já está cadastrado.")
+                    flash("Este e-mail, nome de usuário ou CPF já está cadastrado.")
                     return redirect(url_for("cadastro"))
                 password_hash = generate_password_hash(senha)
                 if not app.config["EMAIL_VERIFICATION_REQUIRED"]:
                     family_code = persistir_cadastro(conn, {
                         "nome": nome, "email": email, "senha_hash": password_hash, "username": username,
+                        "cpf": cpf,
                         "telefone": telefone, "tipo_conta": tipo_conta, "data_nascimento": data_nascimento,
                         "paciente_id": paciente_id, "parentesco": parentesco,
                     })
                     conn.commit()
                     conn.close()
-                    flash(f"Cadastro realizado. Código familiar inicial (copie agora): {family_code}")
+                    if family_code:
+                        flash(f"Cadastro realizado. Código familiar inicial (copie agora): {family_code}")
+                    else:
+                        flash("Cadastro realizado.")
                     flash("Faça login para continuar.")
                     return redirect(url_for("login"))
 
                 codigo = f"{secrets.randbelow(1_000_000):06d}"
                 conn.execute(
                     """INSERT INTO verificacoes_email
-                       (email, username, nome, senha_hash, telefone, tipo_conta, data_nascimento,
+                       (email, username, cpf, nome, senha_hash, telefone, tipo_conta, data_nascimento,
                         paciente_id, parentesco, codigo_hash, expira_em, tentativas)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                        ON CONFLICT(email) DO UPDATE SET username = excluded.username, nome = excluded.nome,
-                        senha_hash = excluded.senha_hash, telefone = excluded.telefone,
+                        senha_hash = excluded.senha_hash, cpf = excluded.cpf, telefone = excluded.telefone,
                         tipo_conta = excluded.tipo_conta, data_nascimento = excluded.data_nascimento,
                         paciente_id = excluded.paciente_id, parentesco = excluded.parentesco,
                         codigo_hash = excluded.codigo_hash, expira_em = excluded.expira_em, tentativas = 0""",
-                    (email, username, nome, password_hash, telefone, tipo_conta, data_nascimento,
+                    (email, username, cpf, nome, password_hash, telefone, tipo_conta, data_nascimento,
                      paciente_id or None, parentesco, generate_password_hash(codigo), int(time.time()) + 600),
                 )
                 conn.commit()
             except sqlite3.IntegrityError:
                 conn.rollback()
                 conn.close()
-                flash("Este e-mail ou nome de usuário já está cadastrado ou aguardando verificação.")
+                flash("Este e-mail, nome de usuário ou CPF já está cadastrado ou aguardando verificação.")
                 return redirect(url_for("cadastro"))
             except ValueError as erro:
                 conn.rollback()
@@ -396,20 +415,24 @@ def create_app(test_config=None):
             codigo = request.form.get("codigo", "").strip()
             conn = get_connection(app)
             pending = conn.execute(
-                "SELECT * FROM verificacoes_email WHERE email = ?", (email,)
+                """SELECT email, username, cpf, nome, senha_hash, telefone, tipo_conta,
+                          data_nascimento, paciente_id, parentesco, codigo_hash,
+                          expira_em, tentativas
+                   FROM verificacoes_email WHERE email = ?""",
+                (email,),
             ).fetchone()
             if not pending:
                 conn.close()
                 flash("Não há cadastro aguardando confirmação para esse e-mail.")
                 return redirect(url_for("cadastro"))
-            if pending[10] < int(time.time()) or pending[11] >= 5:
+            if pending[11] < int(time.time()) or pending[12] >= 5:
                 conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
                 conn.commit()
                 conn.close()
                 flash("O código expirou ou excedeu as tentativas. Faça o cadastro novamente.")
                 return redirect(url_for("cadastro"))
-            if not check_password_hash(pending[9], codigo):
-                attempts = pending[11] + 1
+            if not check_password_hash(pending[10], codigo):
+                attempts = pending[12] + 1
                 if attempts >= 5:
                     conn.execute("DELETE FROM verificacoes_email WHERE email = ?", (email,))
                     message = "Limite de tentativas atingido. Faça o cadastro novamente."
@@ -421,9 +444,9 @@ def create_app(test_config=None):
                 flash(message)
                 return redirect(url_for("verificar_email", email=email))
             dados = {
-                "email": pending[0], "username": pending[1], "nome": pending[2], "senha_hash": pending[3],
-                "telefone": pending[4], "tipo_conta": pending[5], "data_nascimento": pending[6],
-                "paciente_id": pending[7] or "", "parentesco": pending[8],
+                "email": pending[0], "username": pending[1], "cpf": pending[2], "nome": pending[3],
+                "senha_hash": pending[4], "telefone": pending[5], "tipo_conta": pending[6],
+                "data_nascimento": pending[7], "paciente_id": pending[8] or "", "parentesco": pending[9],
             }
             try:
                 family_code = persistir_cadastro(conn, dados)
@@ -432,10 +455,13 @@ def create_app(test_config=None):
             except (sqlite3.IntegrityError, ValueError) as erro:
                 conn.rollback()
                 conn.close()
-                flash(str(erro) if isinstance(erro, ValueError) else "Este e-mail ou nome de usuário já está cadastrado.")
+                flash(str(erro) if isinstance(erro, ValueError) else "Este e-mail, nome de usuário ou CPF já está cadastrado.")
                 return redirect(url_for("cadastro"))
             conn.close()
-            flash(f"E-mail confirmado. Código familiar inicial (copie agora): {family_code}")
+            if family_code:
+                flash(f"E-mail confirmado. Código familiar inicial (copie agora): {family_code}")
+            else:
+                flash("E-mail confirmado.")
             flash("Faça login para continuar.")
             return redirect(url_for("login"))
         return render_template("verificar_email.html", email=email)
@@ -746,9 +772,7 @@ def create_app(test_config=None):
         if conta[0] == "admin":
             return redirect(url_for("admin"))
         if conta[0] == "responsavel":
-            session.clear()
-            flash("O acesso familiar agora é feito na página inicial com o código do paciente.")
-            return redirect(url_for("home"))
+            return redirect(url_for("clinical.exam_list"))
         if conta[0] == "profissional":
             return redirect(url_for("clinical.professional_dashboard"))
         if conta[0] == "paciente":
@@ -793,6 +817,7 @@ def create_app(test_config=None):
             "admin.html",
             email_principal=primary_email,
             is_primary_admin=is_primary_admin,
+            can_register=True,
             admin_count=admin_count,
             email_pendente=pending_email,
         )

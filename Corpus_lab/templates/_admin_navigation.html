@@ -1,0 +1,10 @@
+<nav class="admin-navigation" aria-label="Navegação administrativa">
+    <a class="btn {{ 'primary' if active_page == 'home' else 'outline' }}" href="{{ url_for('admin') }}">Início</a>
+    <a class="btn {{ 'primary' if active_page == 'dashboard' else 'outline' }}" href="{{ url_for('clinical.admin_dashboard') }}">Dashboard</a>
+    {% if can_register %}
+        <a class="btn {{ 'primary' if active_page == 'register' else 'outline' }}" href="{{ url_for('clinical.admin_register') }}">Cadastrar usuários</a>
+    {% endif %}
+    <a class="btn {{ 'primary' if active_page == 'users' else 'outline' }}" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários</a>
+    <a class="btn {{ 'primary' if active_page == 'family' else 'outline' }}" href="{{ url_for('clinical.admin_family_access') }}">Acesso familiar</a>
+    <a class="btn outline" href="{{ url_for('logout') }}">Sair</a>
+</nav>

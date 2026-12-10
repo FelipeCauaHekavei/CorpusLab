@@ -19,6 +19,7 @@
                 <label for="nome">Nome</label><input id="nome" name="nome" value="{{ usuario.nome }}" maxlength="100" required>
                 <label for="username">Nome de usuário</label><input id="username" name="username" value="{{ usuario.username }}" pattern="[A-Za-z0-9_.-]{3,32}" required>
                 <label for="email">E-mail</label><input id="email" name="email" type="email" value="{{ usuario.email }}" required>
+                <label for="cpf">CPF</label><input id="cpf" name="cpf" type="text" inputmode="numeric" pattern="[0-9.\-]{11,14}" maxlength="14" value="{{ usuario.cpf or '' }}" required>
                 <label for="telefone">Telefone</label><input id="telefone" name="telefone" type="tel" value="{{ usuario.telefone or '' }}">
                 <button class="btn primary" type="submit">Salvar informações</button>
             </form>

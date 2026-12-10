@@ -88,6 +88,8 @@ export CORPUSLAB_ADMIN_PASSWORD=""
 ```
 
 O administrador é provisionado quando `CORPUSLAB_ADMIN_PASSWORD` está configurada e ainda não existe uma conta para o e-mail principal. Em uma instalação nova, o endereço principal padrão é `felipecauahekaveii@gmail.com`; `CORPUSLAB_ADMIN_EMAIL` pode defini-lo antes da primeira inicialização. Depois, o e-mail fica registrado no banco e só pode ser alterado no painel com um código enviado ao endereço principal atual. O SMTP precisa estar configurado para essa operação. Administradores podem gerenciar contas, mas não podem consultar prontuários, exames ou laudos pela aplicação. O cadastro público não aceita o e-mail principal vigente.
+O administrador principal pode cadastrar médicos no painel administrativo, informando nome, usuário, e-mail, registro profissional, especialidade e senha inicial.
+Todos os cadastros de pacientes e médicos exigem CPF válido e único. Médicos podem vincular pacientes existentes informando nome completo e CPF.
 
 Para recuperação de senha por e-mail ou SMS, configure SMTP e/ou Twilio. As demais variáveis de ambiente são:
 

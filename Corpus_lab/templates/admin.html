@@ -8,7 +8,8 @@
 </head>
 <body>
     <main class="content">
-        <p><a href="{{ url_for('dashboard') }}">Voltar ao painel</a> · <a href="{{ url_for('logout') }}">Sair</a></p>
+        {% set active_page = 'home' %}
+        {% include '_admin_navigation.html' %}
         <div class="heading">
             <div>
                 <div class="eyebrow">ADMINISTRAÇÃO · SUPORTE</div>
@@ -26,10 +27,45 @@
             <h2>Acesso protegido</h2>
             <p>O gerenciamento administrativo não expõe prontuários, laudos ou arquivos médicos.</p>
             <p>Administradores ativos: <strong>{{ admin_count }}</strong></p>
-            <p><a class="btn primary" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários</a></p>
+            <div class="admin-actions">
+                <a class="btn primary" href="{{ url_for('clinical.admin_dashboard') }}">Abrir dashboard</a>
+                <a class="btn outline" href="{{ url_for('clinical.manage_users') }}">Gerenciar usuários</a>
+                {% if can_register %}
+                    <a class="btn outline" href="{{ url_for('clinical.admin_register') }}">Cadastrar usuários</a>
+                {% endif %}
+            </div>
         </section>
 
-        <section class="card">
+        {% if can_register %}
+            <section class="card" id="cadastrar-medico">
+                <h2>Cadastrar médico</h2>
+                <p class="sub">Crie uma conta profissional para acesso aos pacientes atribuídos.</p>
+                <form method="post" action="{{ url_for('clinical.admin_create_user') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="tipo_conta" value="profissional">
+                    <label for="nome_medico">Nome completo</label>
+                    <input id="nome_medico" name="nome" maxlength="100" required>
+                    <label for="username_medico">Usuário</label>
+                    <input id="username_medico" name="username" pattern="[A-Za-z0-9_.-]{3,32}" required>
+                    <label for="email_medico">E-mail</label>
+                    <input id="email_medico" name="email" type="email" autocomplete="email" required>
+                    <label for="cpf_medico">CPF</label>
+                    <input id="cpf_medico" name="cpf" type="text" inputmode="numeric"
+                           pattern="[0-9.\-]{11,14}" maxlength="14" placeholder="000.000.000-00" required>
+                    <label for="telefone_medico">Telefone (opcional)</label>
+                    <input id="telefone_medico" name="telefone" type="tel" autocomplete="tel">
+                    <label for="registro_medico">Registro profissional</label>
+                    <input id="registro_medico" name="registro_profissional" required>
+                    <label for="especialidade_medico">Especialidade</label>
+                    <input id="especialidade_medico" name="especialidade" required>
+                    <label for="senha_medico">Senha inicial (mínimo 12 caracteres)</label>
+                    <input id="senha_medico" name="senha" type="password" minlength="12" autocomplete="new-password" required>
+                    <button class="btn primary" type="submit">Cadastrar médico</button>
+                </form>
+            </section>
+        {% endif %}
+
+        <section class="card" id="configuracoes-admin">
             <h2>E-mail principal</h2>
             {% if is_primary_admin %}
                 <p>Endereço atual: <strong>{{ email_principal }}</strong></p>
@@ -57,7 +93,7 @@
         </section>
 
         {% if is_primary_admin %}
-            <section class="card">
+            <section class="card" id="adicionar-admin">
                 <h2>Adicionar administrador de suporte</h2>
                 <p class="sub">A nova conta terá acesso somente a este painel administrativo.</p>
                 <form method="post" action="{{ url_for('clinical.manage_users') }}">

@@ -398,6 +398,33 @@ button {
     font-size: 15px;
 }
 
+.admin-navigation,
+.admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.admin-navigation {
+    margin-bottom: 24px;
+}
+
+.admin-navigation .btn,
+.admin-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+}
+
+.admin-navigation .btn {
+    height: 38px;
+}
+
+.admin-actions {
+    margin-top: 14px;
+}
+
 .sub {
     font-size: 11px;
 

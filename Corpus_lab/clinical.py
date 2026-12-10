@@ -37,12 +37,14 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 try:
+    from .cpf import is_valid_cpf, normalize_cpf
     from .database.database import get_connection
     from .database.models import (
         Compartilhamento, Exame, Laudo, LoginAcesso, Notificacao, Paciente,
         Responsavel, TCLE, Usuario,
     )
 except ImportError:
+    from cpf import is_valid_cpf, normalize_cpf
     from database.database import get_connection
     from database.models import (
         Compartilhamento, Exame, Laudo, LoginAcesso, Notificacao, Paciente,
@@ -170,10 +172,6 @@ def require_login():
         session.clear()
         flash("Esta conta está suspensa.")
         return redirect(url_for("login"))
-    if active["tipo_conta"] == "responsavel":
-        session.clear()
-        flash("O acesso familiar agora é feito com o código do paciente na página inicial.")
-        return redirect(url_for("home"))
     return None
 
 
@@ -681,7 +679,39 @@ def sign_tcle():
 def family_dashboard():
     conn = _connect()
     identity = _identity(conn)
-    if not identity or identity["role"] != "familia_codigo":
+    if not identity:
+        conn.close()
+        return redirect(url_for("home"))
+    if identity["role"] == "responsavel":
+        patients = conn.execute(
+            """SELECT u.id, u.nome, pr.parentesco
+               FROM paciente_responsavel pr
+               JOIN responsaveis r ON r.id = pr.responsavel_id
+               JOIN pacientes p ON p.id = pr.paciente_id
+               JOIN usuarios u ON u.id = p.usuario_id
+               WHERE r.usuario_id = ? AND pr.consentido_em IS NOT NULL
+                 AND pr.revogado_em IS NULL
+               ORDER BY u.nome""",
+            (identity["id"],),
+        ).fetchall()
+        shared_exams = conn.execute(
+            "SELECT COUNT(*) FROM compartilhamentos "
+            "WHERE responsavel_usuario_id = ? AND revogado_em IS NULL",
+            (identity["id"],),
+        ).fetchone()[0]
+        unread_notices = conn.execute(
+            "SELECT COUNT(*) FROM notificacoes WHERE usuario_id = ? AND lida_em IS NULL",
+            (identity["id"],),
+        ).fetchone()[0]
+        conn.close()
+        return render_template(
+            "familia_dashboard_dinamico.html",
+            identidade=identity,
+            pacientes=patients,
+            exames_compartilhados=shared_exams,
+            notificacoes_nao_lidas=unread_notices,
+        )
+    if identity["role"] != "familia_codigo":
         conn.close()
         return redirect(url_for("home"))
     exams = conn.execute(
@@ -777,10 +807,39 @@ def family_access():
 def family_patient_record(patient_user_id):
     conn = _connect()
     identity = _identity(conn)
-    if not identity or identity["role"] != "familia_codigo" or patient_user_id != identity["patient_user_id"]:
+    if not identity:
         conn.close()
-        abort(404)
-    return redirect(url_for("clinical.family_dashboard"))
+        abort(403)
+    if identity["role"] == "familia_codigo":
+        if patient_user_id != identity["patient_user_id"]:
+            conn.close()
+            abort(404)
+        conn.close()
+        return redirect(url_for("clinical.family_dashboard"))
+    if identity["role"] != "responsavel":
+        conn.close()
+        abort(403)
+    patient = conn.execute(
+        """SELECT u.nome, p.data_nascimento, p.historico_clinico_cifrado,
+                  p.prontuario_informacoes_cifradas, pr.parentesco
+           FROM paciente_responsavel pr
+           JOIN responsaveis r ON r.id = pr.responsavel_id
+           JOIN pacientes p ON p.id = pr.paciente_id
+           JOIN usuarios u ON u.id = p.usuario_id
+           WHERE r.usuario_id = ? AND p.usuario_id = ?
+             AND pr.consentido_em IS NOT NULL AND pr.revogado_em IS NULL""",
+        (identity["id"], patient_user_id),
+    ).fetchone()
+    if not patient:
+        conn.close()
+        abort(403)
+    patient = dict(patient)
+    patient["historico_clinico"] = _decrypt_clinical_text(patient.pop("historico_clinico_cifrado"))
+    patient["prontuario_informacoes"] = _decrypt_clinical_text(
+        patient.pop("prontuario_informacoes_cifradas")
+    )
+    conn.close()
+    return render_template("familia_paciente.html", paciente=patient)
 
 
 @clinical.route("/familia/exames/<int:exam_id>")
@@ -891,7 +950,7 @@ def professional_dashboard():
         (identity["id"], identity["id"]),
     ).fetchone()[0]
     patients = conn.execute(
-        """SELECT u.id, u.nome, u.email, pp.atribuido_em FROM profissional_paciente pp
+        """SELECT u.id, u.nome, u.email, u.cpf, pp.atribuido_em FROM profissional_paciente pp
            JOIN usuarios u ON u.id = pp.paciente_usuario_id
            WHERE pp.profissional_usuario_id = ? AND pp.ativo = 1 ORDER BY u.nome""",
         (identity["id"],),
@@ -912,10 +971,15 @@ def professional_create_account():
     name = request.form.get("nome", "").strip()
     username = request.form.get("username", "").strip().lower()
     email = request.form.get("email", "").strip().lower()
+    cpf = normalize_cpf(request.form.get("cpf", ""))
     password = request.form.get("senha", "")
-    if account_type != "paciente" or not all((name, username, email, password)):
+    if account_type not in {"paciente", "responsavel"} or not all((name, username, email, password)):
         conn.close()
-        flash("Preencha os campos obrigatórios para cadastrar um paciente.")
+        flash("Preencha os campos obrigatórios para cadastrar o usuário.")
+        return redirect(url_for("clinical.professional_dashboard"))
+    if current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
+        conn.close()
+        flash("Informe um CPF válido.")
         return redirect(url_for("clinical.professional_dashboard"))
     if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username) or len(password) < 8:
         conn.close()
@@ -931,29 +995,84 @@ def professional_create_account():
             return redirect(url_for("clinical.professional_dashboard"))
     try:
         cursor = conn.execute(
-            "INSERT INTO usuarios (nome, username, email, senha, tipo_conta, telefone) VALUES (?, ?, ?, ?, ?, ?)",
-            (name, username, email, generate_password_hash(password), account_type,
+            "INSERT INTO usuarios (nome, username, email, senha, cpf, tipo_conta, telefone) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (name, username, email, generate_password_hash(password), cpf, account_type,
              request.form.get("telefone", "").strip() or None),
         )
         user_id = cursor.lastrowid
-        conn.execute(
-            "INSERT INTO pacientes (usuario_id, data_nascimento) VALUES (?, ?)",
-            (user_id, birth_date),
-        )
-        conn.execute(
-            "INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id) VALUES (?, ?)",
-            (identity["id"], user_id),
-        )
+        if account_type == "paciente":
+            conn.execute(
+                "INSERT INTO pacientes (usuario_id, data_nascimento) VALUES (?, ?)",
+                (user_id, birth_date),
+            )
+            conn.execute(
+                "INSERT INTO profissional_paciente (profissional_usuario_id, paciente_usuario_id) VALUES (?, ?)",
+                (identity["id"], user_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO responsaveis (usuario_id) VALUES (?)",
+                (user_id,),
+            )
         _audit(conn, "usuario.criado_por_profissional", patient_user_id=user_id if account_type == "paciente" else None,
                details={"usuario_id": user_id, "tipo_conta": account_type})
         conn.commit()
     except sqlite3.IntegrityError:
         conn.rollback()
         conn.close()
-        flash("E-mail ou nome de usuário já cadastrado.")
+        flash("E-mail, nome de usuário ou CPF já cadastrado.")
         return redirect(url_for("clinical.professional_dashboard"))
     conn.close()
-    flash("Paciente cadastrado. O paciente poderá gerar o código familiar em seu próprio perfil.")
+    if account_type == "paciente":
+        flash("Paciente cadastrado. O paciente poderá gerar o código familiar em seu próprio perfil.")
+    else:
+        flash("Responsável cadastrado.")
+    return redirect(url_for("clinical.professional_dashboard"))
+
+
+@clinical.route("/profissional/pacientes/vincular", methods=["POST"])
+def professional_link_patient():
+    conn = _connect()
+    identity = _identity(conn)
+    if not identity or identity["role"] != "profissional":
+        conn.close()
+        abort(403)
+    name = request.form.get("nome", "").strip()
+    cpf = normalize_cpf(request.form.get("cpf", ""))
+    if not name or (
+        current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf)
+    ):
+        conn.close()
+        flash("Informe o nome e um CPF válido do paciente.")
+        return redirect(url_for("clinical.professional_dashboard"))
+    patient = conn.execute(
+        """SELECT u.id FROM usuarios u
+           WHERE u.tipo_conta = 'paciente' AND u.ativo = 1 AND u.cpf = ?
+             AND lower(trim(u.nome)) = lower(trim(?))""",
+        (cpf, name),
+    ).fetchone()
+    if not patient:
+        conn.close()
+        flash("Paciente não encontrado com esse nome e CPF.")
+        return redirect(url_for("clinical.professional_dashboard"))
+    conn.execute(
+        """INSERT INTO profissional_paciente
+           (profissional_usuario_id, paciente_usuario_id, ativo, atribuido_em)
+           VALUES (?, ?, 1, ?)
+           ON CONFLICT(profissional_usuario_id, paciente_usuario_id) DO UPDATE SET
+               ativo = 1, atribuido_em = excluded.atribuido_em""",
+        (identity["id"], patient["id"], _now()),
+    )
+    _audit(
+        conn,
+        "profissional.paciente_vinculado",
+        patient_user_id=patient["id"],
+        details={"profissional_usuario_id": identity["id"]},
+    )
+    conn.commit()
+    conn.close()
+    flash("Paciente vinculado ao seu atendimento.")
     return redirect(url_for("clinical.professional_dashboard"))
 
 
@@ -1040,7 +1159,10 @@ def exam_list():
         abort(403)
 
     if request.method == "POST":
-        if identity["role"] not in {"paciente", "profissional"}:
+        confidential = "1" in request.form.getlist("confidencial")
+        if identity["role"] not in {"profissional"} and not (
+            identity["role"] == "paciente" and confidential
+        ):
             conn.close()
             abort(403)
         patient_user_id = (
@@ -1073,7 +1195,6 @@ def exam_list():
                 conn.close()
                 abort(403)
             report = request.form.get("laudo", "").strip()[:12000] or None
-            confidential = "1" in request.form.getlist("confidencial")
             responsible_professional_id = identity["id"] if identity["role"] == "profissional" else None
             if identity["role"] == "paciente" and confidential:
                 # O paciente só pode indicar um profissional já atribuído à própria conta.
@@ -1555,7 +1676,7 @@ def manage_users():
     if request.method == "GET":
         can_manage = _is_primary_admin(conn, identity)
         users = conn.execute(
-            """SELECT id, nome, username, email, tipo_conta, ativo,
+            """SELECT id, nome, username, email, cpf, tipo_conta, ativo,
                       registro_profissional, especialidade
                FROM usuarios ORDER BY tipo_conta, nome"""
         ).fetchall()
@@ -1576,6 +1697,7 @@ def manage_users():
             pacientes=patients,
             atribuicoes=assignments,
             can_manage=can_manage,
+            can_register=True,
         )
     if not _is_primary_admin(conn, identity):
         conn.close()
@@ -1585,6 +1707,7 @@ def manage_users():
     nome = request.form.get("nome", "").strip()
     username = request.form.get("username", "").strip().lower()
     email = request.form.get("email", "").strip().lower()
+    cpf = normalize_cpf(request.form.get("cpf", ""))
     senha = request.form.get("senha", "")
     try:
         email = validate_email(email, check_deliverability=False).normalized.lower()
@@ -1626,24 +1749,77 @@ def manage_users():
     except sqlite3.IntegrityError:
         conn.rollback()
         conn.close()
-        flash("E-mail ou nome de usuário já cadastrado.")
+        flash("E-mail, nome de usuário ou CPF já cadastrado.")
         return redirect(url_for("admin"))
     conn.close()
     flash("Conta de administrador de suporte criada.")
     return redirect(url_for("admin"))
 
 
+@clinical.route("/admin/dashboard")
+def admin_dashboard():
+    conn = _connect()
+    identity = _identity(conn)
+    if not identity or identity["role"] != "admin":
+        conn.close()
+        abort(403)
+    counts = conn.execute(
+        """SELECT
+               (SELECT COUNT(*) FROM usuarios) AS users,
+               (SELECT COUNT(*) FROM usuarios WHERE tipo_conta = 'profissional' AND ativo = 1) AS professionals,
+               (SELECT COUNT(*) FROM usuarios WHERE tipo_conta = 'paciente' AND ativo = 1) AS patients,
+               (SELECT COUNT(*) FROM usuarios WHERE tipo_conta = 'admin' AND ativo = 1) AS admins"""
+    ).fetchone()
+    is_primary_admin = _is_primary_admin(conn, identity)
+    conn.close()
+    return render_template(
+        "admin-dashboard.html",
+        counts=counts,
+        is_primary_admin=is_primary_admin,
+        can_register=True,
+        admin_name=identity["nome"],
+    )
+
+
+@clinical.route("/admin/cadastro")
+def admin_register():
+    conn = _connect()
+    identity = _identity(conn)
+    if not identity or identity["role"] != "admin":
+        conn.close()
+        abort(403)
+    conn.close()
+    return render_template("admin-cadastro.html", is_primary_admin=True, can_register=True)
+
+
+@clinical.route("/admin/acesso-familiar")
+def admin_family_access():
+    conn = _connect()
+    identity = _identity(conn)
+    if not identity or identity["role"] != "admin":
+        conn.close()
+        abort(403)
+    is_primary_admin = _is_primary_admin(conn, identity)
+    conn.close()
+    return render_template(
+        "admin-familia.html",
+        is_primary_admin=is_primary_admin,
+        can_register=True,
+    )
+
+
 @clinical.route("/admin/usuarios/cadastrar", methods=["POST"])
 def admin_create_user():
     conn = _connect()
     identity = _identity(conn)
-    if not _is_primary_admin(conn, identity):
+    if not identity or identity["role"] != "admin":
         conn.close()
-        abort(403)
+        return redirect(url_for("dashboard"))
     account_type = request.form.get("tipo_conta", "")
     name = request.form.get("nome", "").strip()
     username = request.form.get("username", "").strip().lower()
     email = request.form.get("email", "").strip().lower()
+    cpf = normalize_cpf(request.form.get("cpf", ""))
     password = request.form.get("senha", "")
     try:
         email = validate_email(email, check_deliverability=False).normalized.lower()
@@ -1659,6 +1835,10 @@ def admin_create_user():
     ):
         conn.close()
         flash("Confira os dados, selecione paciente ou profissional e use senha inicial com 12 caracteres.")
+        return redirect(url_for("clinical.manage_users"))
+    if current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
+        conn.close()
+        flash("Informe um CPF válido.")
         return redirect(url_for("clinical.manage_users"))
     registration = request.form.get("registro_profissional", "").strip()
     specialty = request.form.get("especialidade", "").strip()
@@ -1677,14 +1857,15 @@ def admin_create_user():
     try:
         cursor = conn.execute(
             """INSERT INTO usuarios
-               (nome, username, email, senha, telefone, tipo_conta,
+               (nome, username, email, senha, cpf, telefone, tipo_conta,
                 registro_profissional, especialidade)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 name[:100],
                 username,
                 email,
                 generate_password_hash(password),
+                cpf,
                 request.form.get("telefone", "").strip() or None,
                 account_type,
                 registration or None,
@@ -1707,7 +1888,7 @@ def admin_create_user():
     except sqlite3.IntegrityError:
         conn.rollback()
         conn.close()
-        flash("E-mail ou nome de usuário já cadastrado.")
+        flash("E-mail, nome de usuário ou CPF já cadastrado.")
         return redirect(url_for("clinical.manage_users"))
     conn.close()
     if account_type == "paciente":
@@ -1725,7 +1906,7 @@ def edit_user(user_id):
         conn.close()
         abort(403)
     user = conn.execute(
-        "SELECT id, nome, username, email, telefone, tipo_conta, ativo FROM usuarios WHERE id = ?",
+        "SELECT id, nome, username, email, cpf, telefone, tipo_conta, ativo FROM usuarios WHERE id = ?",
         (user_id,),
     ).fetchone()
     if not user:
@@ -1737,6 +1918,7 @@ def edit_user(user_id):
     name = request.form.get("nome", "").strip()
     username = request.form.get("username", "").strip().lower()
     phone = request.form.get("telefone", "").strip() or None
+    cpf = normalize_cpf(request.form.get("cpf", ""))
     try:
         email = validate_email(
             request.form.get("email", "").strip(),
@@ -1749,6 +1931,10 @@ def edit_user(user_id):
     if not name or not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
         conn.close()
         flash("Informe um nome e um usuário válido.")
+        return redirect(url_for("clinical.edit_user", user_id=user_id))
+    if current_app.config["CPF_VALIDATION_REQUIRED"] and not is_valid_cpf(cpf):
+        conn.close()
+        flash("Informe um CPF válido.")
         return redirect(url_for("clinical.edit_user", user_id=user_id))
     principal = conn.execute(
         "SELECT email_principal FROM configuracao_admin WHERE id = 1"
@@ -1764,8 +1950,8 @@ def edit_user(user_id):
         return redirect(url_for("clinical.edit_user", user_id=user_id))
     try:
         conn.execute(
-            "UPDATE usuarios SET nome = ?, username = ?, email = ?, telefone = ? WHERE id = ?",
-            (name[:100], username, email, phone, user_id),
+            "UPDATE usuarios SET nome = ?, username = ?, email = ?, cpf = ?, telefone = ? WHERE id = ?",
+            (name[:100], username, email, cpf, phone, user_id),
         )
         _audit(
             conn,
@@ -1777,7 +1963,7 @@ def edit_user(user_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         conn.close()
-        flash("E-mail ou nome de usuário já pertence a outra conta.")
+        flash("E-mail, nome de usuário ou CPF já pertence a outra conta.")
         return redirect(url_for("clinical.edit_user", user_id=user_id))
     conn.close()
     flash("Informações do usuário atualizadas.")
@@ -1946,6 +2132,9 @@ def assign_patient(user_id):
     conn = _connect()
     identity = _identity(conn)
     if not identity or identity["role"] != "admin":
+        conn.close()
+        abort(403)
+    if _is_primary_admin(conn, identity):
         conn.close()
         abort(403)
     patient_id = request.form.get("paciente_usuario_id", "")
